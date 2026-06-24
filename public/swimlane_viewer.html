@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CMIT KB 泳道图可视化</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #eee;
+            min-height: 100vh;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+
+        .header h1 { font-size: 24px; font-weight: 600; }
+        .header p { color: rgba(255, 255, 255, 0.8); font-size: 13px; margin-top: 4px; }
+
+        .lang-switch {
+            display: flex;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.15);
+            padding: 6px;
+            border-radius: 8px;
+        }
+
+        .lang-btn {
+            padding: 6px 16px;
+            border: none;
+            background: transparent;
+            color: rgba(255, 255, 255, 0.7);
+            cursor: pointer;
+            border-radius: 6px;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+
+        .lang-btn.active {
+            background: white;
+            color: #667eea;
+            font-weight: 600;
+        }
+
+        .controls {
+            padding: 20px 40px;
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .controls input {
+            padding: 10px 16px;
+            border: 2px solid #1e3a5f;
+            border-radius: 8px;
+            background: #0f3460;
+            color: #fff;
+            font-size: 14px;
+            width: 300px;
+        }
+
+        .controls button {
+            padding: 10px 24px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border: none;
+            border-radius: 8px;
+            color: #fff;
+            font-size: 14px;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+
+        .controls button:hover { opacity: 0.9; }
+
+.controls button.edit-btn {
+    background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+}
+
+.controls button.edit-btn.active {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+}
+
+.controls button.export-btn {
+    background: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+}
+
+.controls button.search-btn {
+    background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+}
+
+.controls #searchInput {
+    width: 200px;
+}
+
+/* Responsive Design */
+@media (max-width: 1200px) {
+    .controls {
+        padding: 16px 20px;
+    }
+    
+    .controls input {
+        width: 200px;
+    }
+    
+    .swimlane-diagram-wrapper {
+        margin: 0 20px 20px;
+    }
+}
+
+@media (max-width: 768px) {
+    .header {
+        padding: 16px 20px;
+        flex-direction: column;
+        gap: 12px;
+        text-align: center;
+    }
+    
+    .header h1 {
+        font-size: 20px;
+    }
+    
+    .controls {
+        padding: 12px 16px;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    
+    .controls input,
+    .controls button {
+        width: 100%;
+    }
+    
+    .swimlane-diagram-wrapper {
+        margin: 0 16px 16px;
+    }
+    
+    .modal-content {
+        width: 95%;
+        margin: 10% auto;
+    }
+    
+    .relation-section {
+        grid-template-columns: 1fr;
+    }
+}
+
+        /* Swimlane Diagram Styles */
+        .swimlane-diagram-wrapper {
+            margin: 0 40px 40px;
+            display: grid;
+            gap: 16px;
+        }
+
+        .swimlane-diagram-header h3 {
+            margin: 0 0 6px;
+            font-size: 20px;
+            color: #fff;
+        }
+
+        .swimlane-diagram-header p {
+            margin: 0;
+            color: #94a3b8;
+            font-size: 14px;
+        }
+
+        .swimlane-diagram-scroller {
+            overflow: auto;
+            border: 1px solid #334155;
+            border-radius: 16px;
+            background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+
+        .swimlane-diagram-svg {
+            display: block;
+            min-width: 100%;
+        }
+
+        /* Labels */
+        .swimlane-role-label,
+        .swimlane-corner-label,
+        .swimlane-stage-label,
+        .swimlane-branch-label,
+        .swimlane-node-content,
+        .swimlane-edge-label {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        .swimlane-role-label {
+            font-size: 14px;
+            font-weight: 700;
+            color: #e2e8f0;
+        }
+
+        .swimlane-corner-label {
+            color: white;
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        .swimlane-stage-label {
+            justify-content: flex-start;
+            text-align: left;
+            font-size: 14px;
+            font-weight: 700;
+            line-height: 1.35;
+            color: #60a5fa;
+            padding-left: 12px;
+        }
+
+        .swimlane-branch-label {
+            justify-content: flex-start;
+            align-items: flex-start;
+            text-align: left;
+            color: #94a3b8;
+            font-size: 11px;
+            font-weight: 600;
+            padding-left: 8px;
+        }
+
+        /* Nodes */
+        .swimlane-node { stroke-width: 1.5; }
+
+        .swimlane-node-task {
+            fill: #1e293b;
+            stroke: #3b82f6;
+            filter: drop-shadow(0 4px 12px rgba(59, 130, 246, 0.3));
+        }
+
+        .swimlane-node-review {
+            fill: #1e1b4b;
+            stroke: #8b5cf6;
+            filter: drop-shadow(0 4px 12px rgba(139, 92, 246, 0.3));
+        }
+
+        .swimlane-node-decision {
+            fill: #431407;
+            stroke: #f97316;
+            filter: drop-shadow(0 4px 12px rgba(249, 115, 22, 0.3));
+            stroke-width: 2;
+        }
+
+        .swimlane-node-milestone {
+            fill: #064e3b;
+            stroke: #10b981;
+            filter: drop-shadow(0 4px 12px rgba(16, 185, 129, 0.3));
+        }
+
+        .swimlane-node-output {
+            fill: #14532d;
+            stroke: #22c55e;
+        }
+
+        .swimlane-node-content {
+            flex-direction: column;
+            justify-content: center;
+            gap: 4px;
+            padding: 4px;
+        }
+
+        .swimlane-node-title {
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.25;
+            color: #f1f5f9;
+        }
+
+        .swimlane-node-output {
+            font-size: 10px;
+            line-height: 1.25;
+            color: #94a3b8;
+        }
+
+        /* Artifacts */
+        .swimlane-artifact-group { pointer-events: all; }
+
+        .swimlane-artifact-bg {
+            fill: #1e293b;
+            stroke: #475569;
+            stroke-width: 1;
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+        }
+
+        .swimlane-artifact-icon {
+            fill: none;
+            stroke-width: 2;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        .swimlane-artifact-icon-document { stroke: #3b82f6; }
+        .swimlane-artifact-icon-report { stroke: #8b5cf6; }
+        .swimlane-artifact-icon-environment { stroke: #10b981; }
+        .swimlane-artifact-icon-data { stroke: #06b6d4; }
+        .swimlane-artifact-icon-record { stroke: #f59e0b; }
+
+        /* Edge Labels */
+        .swimlane-edge-label {
+            font-size: 10px;
+            color: #e2e8f0;
+            font-weight: 600;
+            line-height: 1.2;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(30, 41, 59, 0.9);
+            border: 1px solid rgba(71, 85, 105, 0.8);
+        }
+
+        /* Loading & Error */
+        .loading, .error {
+            text-align: center;
+            padding: 80px;
+            color: #94a3b8;
+        }
+
+        .loading-spinner {
+            width: 48px;
+            height: 48px;
+            border: 4px solid #1e3a5f;
+            border-top-color: #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .error { color: #ef4444; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>🏊 CMIT 知识库工作流</h1>
+            <p>泳道图可视化 - PPM Agent Platform</p>
+        </div>
+        <div class="lang-switch">
+            <button class="lang-btn active" onclick="setLocale('zh-CN')" id="btn-zh">中文</button>
+            <button class="lang-btn" onclick="setLocale('en-US')" id="btn-en">English</button>
+        </div>
+    </div>
+
+    <div class="controls">
+        <input type="text" id="templateId" value="cmit-kb-update-full-flow" placeholder="输入模板ID">
+        <button onclick="loadAndRender()">加载模板</button>
+        <button id="editModeBtn" onclick="toggleEditMode()" class="edit-btn">进入编辑模式</button>
+        <button onclick="exportSVG()" class="export-btn">导出SVG</button>
+        <input type="text" id="searchInput" placeholder="搜索节点..." oninput="searchNodes(this.value)">
+        <button onclick="resetSearch()" class="search-btn">重置</button>
+    </div>
+
+    <div id="container" class="swimlane-diagram-wrapper">
+        <div class="loading">
+            <div class="loading-spinner"></div>
+            <div>正在加载泳道图数据...</div>
+        </div>
+    </div>
+
+<script>
+const API_BASE = 'http://localhost:8091/api/v1/swimlane/public';
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+let currentLocale = 'zh-CN';
+let currentData = null;
+
+function setLocale(locale) {
+    currentLocale = locale;
+    document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+    document.getElementById(locale === 'zh-CN' ? 'btn-zh' : 'btn-en').classList.add('active');
+    if (currentData) {
+        renderSwimlaneDiagram(document.getElementById('container'), currentData, { locale: currentLocale });
+    }
+}
+
+function getLocalizedText(value, locale, fallbackLocale = "zh-CN") {
+    if (!value) return "--";
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+        if (value[locale]) return value[locale];
+        if (value[fallbackLocale]) return value[fallbackLocale];
+        const fallbackValue = Object.values(value).find(Boolean);
+        return fallbackValue || "--";
+    }
+    return String(value);
+}
+
+function escapeHtml(value) {
+    return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+}
+
+function createSvgElement(tagName, attributes = {}) {
+    const element = document.createElementNS(SVG_NS, tagName);
+    Object.entries(attributes).forEach(([key, value]) => {
+        if (value !== undefined && value !== null) {
+            element.setAttribute(key, String(value));
+        }
+    });
+    return element;
+}
+
+function createForeignText(x, y, width, height, className, html) {
+    const foreignObject = createSvgElement("foreignObject", { x, y, width, height });
+    const div = document.createElement("div");
+    div.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+    div.className = className;
+    div.innerHTML = html;
+    foreignObject.appendChild(div);
+    return foreignObject;
+}
+
+function getArtifactIconPath(type) {
+    const icons = {
+        document: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z M14 3v5h5 M16 13H8 M16 17H8 M10 9H8",
+        report: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z M14 3v5h5 M9 13l2 2 4-4",
+        environment: "M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2z M9 2v16 M15 10l-2 2-2-2",
+        data: "M12 2C7 2 3 4 3 7v10c0 3 4 5 9 5s9-2 9-5V7c0-3-4-5-9-5z M3 7c0 3 4 5 9 5s9-2 9-5 M3 12c0 3 4 5 9 5s9-2 9-5",
+        record: "M9 12l2 2 4-4m6 2a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"
+    };
+    return icons[type] || icons.document;
+}
+
+function createArtifactIconGroup(artifacts, x, y, locale, fallbackLocale) {
+    const group = createSvgElement("g", { class: "swimlane-artifact-group" });
+    const iconSize = 20;
+    const spacing = 24;
+
+    artifacts.forEach((artifact, index) => {
+        const iconX = x + index * spacing;
+        const iconY = y;
+
+        const bg = createSvgElement("circle", {
+            cx: iconX + iconSize / 2,
+            cy: iconY + iconSize / 2,
+            r: iconSize / 2 + 2,
+            class: "swimlane-artifact-bg"
+        });
+        group.appendChild(bg);
+
+        const icon = createSvgElement("path", {
+            d: getArtifactIconPath(artifact.type),
+            class: `swimlane-artifact-icon swimlane-artifact-icon-${artifact.type || "document"}`,
+            transform: `translate(${iconX}, ${iconY}) scale(0.8)`
+        });
+        group.appendChild(icon);
+
+        const title = createSvgElement("title", {});
+        title.textContent = getLocalizedText(artifact.name, locale, fallbackLocale);
+        group.appendChild(title);
+    });
+
+    return group;
+}
+
+function buildLayout(data) {
+    // 使用 node.role_id 而不是 node.roleId
+    const roles = [...data.roles].sort((a, b) => a.order - b.order);
+    const stages = [...data.stages].sort((a, b) => a.order - b.order);
+    const branchesByStage = new Map();
+
+    // 按 stage_id 分组 branches（注意：API返回的是 stage_id 不是 stageId）
+    data.branches?.forEach(branch => {
+        const stageId = branch.stage_id || branch.stageId;
+        if (!branchesByStage.has(stageId)) {
+            branchesByStage.set(stageId, []);
+        }
+        branchesByStage.get(stageId).push(branch);
+    });
+
+    branchesByStage.forEach(branches => {
+        branches.sort((a, b) => a.order - b.order);
+    });
+
+    const roleHeaderWidth = 170;
+    const stageHeaderHeight = 92;
+    const laneWidth = 240;
+    const branchBaseHeight = 136;
+    const stageGap = 20;
+    const contentPadding = 24;
+    const nodeHeight = 68;
+    const innerVerticalGap = 36;
+    const branchVerticalPadding = 32;
+
+    const rolePositions = new Map();
+    roles.forEach((role, index) => {
+        const roleId = role.role_id || role.id;
+        rolePositions.set(roleId, {
+            x: roleHeaderWidth + index * laneWidth,
+            width: laneWidth
+        });
+    });
+
+    // 按 branchId::roleId 索引节点
+    const nodesByBranchRole = new Map();
+    data.nodes.forEach(node => {
+        const branchId = node.branch_id || node.branchId;
+        const roleId = node.role_id || node.roleId;
+        const key = `${branchId}::${roleId}`;
+        if (!nodesByBranchRole.has(key)) {
+            nodesByBranchRole.set(key, []);
+        }
+        nodesByBranchRole.get(key).push(node);
+    });
+
+    nodesByBranchRole.forEach(nodes => {
+        nodes.sort((a, b) => a.order - b.order);
+    });
+
+    const branchNodeCountsByRole = new Map();
+    nodesByBranchRole.forEach((nodes, key) => {
+        const [branchId, roleId] = key.split("::");
+        if (!branchNodeCountsByRole.has(branchId)) {
+            branchNodeCountsByRole.set(branchId, new Map());
+        }
+        branchNodeCountsByRole.get(branchId).set(roleId, nodes.length);
+    });
+
+    const stageLayouts = [];
+    let currentY = stageHeaderHeight;
+
+    stages.forEach(stage => {
+        const stageId = stage.stage_id || stage.id;
+        const branches = branchesByStage.get(stageId) || [];
+        const branchLayouts = [];
+        let branchY = currentY;
+
+        if (!branches.length) {
+            branchLayouts.push({
+                id: `${stageId}__default_branch`,
+                stageId: stageId,
+                order: 1,
+                name: null,
+                y: branchY,
+                height: branchBaseHeight
+            });
+            branchY += branchBaseHeight;
+        } else {
+            branches.forEach(branch => {
+                const branchId = branch.branch_id || branch.id;
+                const roleCounts = branchNodeCountsByRole.get(branchId);
+                const maxNodesInRole = roleCounts ? Math.max(...roleCounts.values()) : 0;
+                const calculatedHeight = maxNodesInRole > 0
+                    ? maxNodesInRole * nodeHeight + Math.max(0, maxNodesInRole - 1) * innerVerticalGap + branchVerticalPadding
+                    : branchBaseHeight;
+                const branchHeight = Math.max(branchBaseHeight, calculatedHeight);
+
+                branchLayouts.push({
+                    ...branch,
+                    id: branchId,
+                    y: branchY,
+                    height: branchHeight
+                });
+                branchY += branchHeight;
+            });
+        }
+
+        const stageHeight = branchY - currentY;
+        stageLayouts.push({
+            ...stage,
+            id: stageId,
+            y: currentY,
+            height: stageHeight,
+            branches: branchLayouts
+        });
+        currentY = branchY + stageGap;
+    });
+
+    const branchPositionMap = new Map();
+    stageLayouts.forEach(stage => {
+        stage.branches.forEach(branch => {
+            branchPositionMap.set(branch.id, branch);
+        });
+    });
+
+    const nodeWidth = 184;
+    const nodeLayouts = new Map();
+
+    const branchMaxNodes = new Map();
+    nodesByBranchRole.forEach((nodes, key) => {
+        const [branchId] = key.split("::");
+        if (!branchMaxNodes.has(branchId)) branchMaxNodes.set(branchId, 0);
+        if (nodes.length > branchMaxNodes.get(branchId)) branchMaxNodes.set(branchId, nodes.length);
+    });
+
+    const branchStartY = new Map();
+    branchMaxNodes.forEach((maxCount, branchId) => {
+        const branch = branchPositionMap.get(branchId);
+        if (!branch) return;
+        const totalHeight = maxCount * nodeHeight + Math.max(0, maxCount - 1) * innerVerticalGap;
+        const startY = branch.y + Math.max(16, (branch.height - totalHeight) / 2);
+        branchStartY.set(branchId, startY);
+    });
+
+    nodesByBranchRole.forEach((nodes, key) => {
+        const [branchId, roleId] = key.split("::");
+        const branch = branchPositionMap.get(branchId);
+        const role = rolePositions.get(roleId);
+        if (!branch || !role) return;
+
+        const startY = branchStartY.get(branchId) || branch.y + 16;
+
+        nodes.forEach((node, index) => {
+            const x = role.x + (role.width - nodeWidth) / 2;
+            const y = startY + index * (nodeHeight + innerVerticalGap);
+            const nodeId = node.node_id || node.id;
+            nodeLayouts.set(nodeId, {
+                ...node,
+                id: nodeId,
+                x,
+                y,
+                width: nodeWidth,
+                height: nodeHeight,
+                centerX: x + nodeWidth / 2,
+                centerY: y + nodeHeight / 2
+            });
+        });
+    });
+
+    return {
+        roles,
+        stages: stageLayouts,
+        roleHeaderWidth,
+        stageHeaderHeight,
+        laneWidth,
+        width: roleHeaderWidth + roles.length * laneWidth,
+        height: currentY + contentPadding,
+        nodeLayouts
+    };
+}
+
+function renderSwimlaneDiagram(container, data, options = {}) {
+    const locale = options.locale || data.meta?.defaultLocale || "zh-CN";
+    const fallbackLocale = data.meta?.defaultLocale || "zh-CN";
+    const layout = buildLayout(data);
+
+    container.innerHTML = "";
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "swimlane-diagram-wrapper";
+
+    const header = document.createElement("div");
+    header.className = "swimlane-diagram-header";
+    header.innerHTML = `
+        <h3>${escapeHtml(getLocalizedText(data.meta?.title, locale, fallbackLocale))}</h3>
+        <p>${escapeHtml(getLocalizedText(data.meta?.description, locale, fallbackLocale))}</p>
+    `;
+    wrapper.appendChild(header);
+
+    const scroller = document.createElement("div");
+    scroller.className = "swimlane-diagram-scroller";
+
+    const svg = createSvgElement("svg", {
+        class: "swimlane-diagram-svg",
+        viewBox: `0 0 ${layout.width} ${layout.height}`,
+        width: layout.width,
+        height: layout.height,
+        role: "img",
+        "aria-label": getLocalizedText(data.meta?.title, locale, fallbackLocale)
+    });
+
+    // Arrow marker
+    const defs = createSvgElement("defs");
+    const marker = createSvgElement("marker", {
+        id: `arrow-${locale.replace(/[^a-zA-Z0-9]/g, "-")}`,
+        markerWidth: 10,
+        markerHeight: 10,
+        refX: 9,
+        refY: 5,
+        orient: "auto-start-reverse"
+    });
+    marker.appendChild(createSvgElement("path", {
+        d: "M 0 0 L 10 5 L 0 10 z",
+        fill: "#3b82f6"
+    }));
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    // Background
+    svg.appendChild(createSvgElement("rect", {
+        x: 0, y: 0, width: layout.width, height: layout.height,
+        fill: "transparent", rx: 20
+    }));
+
+    // Roles (lanes)
+    const rolePositions = new Map();
+    layout.roles.forEach((role, index) => {
+        const roleId = role.role_id || role.id;
+        const x = layout.roleHeaderWidth + index * layout.laneWidth;
+        rolePositions.set(roleId, { x, width: layout.laneWidth });
+
+        svg.appendChild(createSvgElement("rect", {
+            x, y: 0, width: layout.laneWidth, height: layout.height,
+            fill: index % 2 === 0 ? "rgba(30, 41, 59, 0.3)" : "rgba(30, 41, 59, 0.5)"
+        }));
+
+        svg.appendChild(createSvgElement("rect", {
+            x, y: 0, width: layout.laneWidth, height: layout.stageHeaderHeight,
+            fill: "#1e3a8a", stroke: "#3b82f6"
+        }));
+
+        svg.appendChild(createForeignText(
+            x + 16, 20, layout.laneWidth - 32, layout.stageHeaderHeight - 32,
+            "swimlane-role-label",
+            `<div>${escapeHtml(getLocalizedText(role.role_name || role.name, locale, fallbackLocale))}</div>`
+        ));
+    });
+
+    // Corner label
+    svg.appendChild(createSvgElement("rect", {
+        x: 0, y: 0, width: layout.roleHeaderWidth, height: layout.stageHeaderHeight,
+        fill: "#1e40af"
+    }));
+    svg.appendChild(createForeignText(
+        12, 20, layout.roleHeaderWidth - 24, layout.stageHeaderHeight - 32,
+        "swimlane-corner-label",
+        `<div>${locale === "en-US" ? "Stages / Roles" : "阶段 / 角色"}</div>`
+    ));
+
+    // Stages
+    layout.stages.forEach((stage, stageIndex) => {
+        svg.appendChild(createSvgElement("rect", {
+            x: 0, y: stage.y, width: layout.roleHeaderWidth, height: stage.height,
+            fill: stageIndex % 2 === 0 ? "rgba(30, 58, 138, 0.3)" : "rgba(30, 58, 138, 0.5)",
+            stroke: "#3b82f6"
+        }));
+
+        svg.appendChild(createForeignText(
+            14, stage.y + 16, layout.roleHeaderWidth - 28, stage.height - 32,
+            "swimlane-stage-label",
+            `<div>${escapeHtml(getLocalizedText(stage.stage_name || stage.name, locale, fallbackLocale))}</div>`
+        ));
+
+        // Branch separators
+        stage.branches.forEach((branch, branchIndex) => {
+            svg.appendChild(createSvgElement("line", {
+                x1: layout.roleHeaderWidth, y1: branch.y,
+                x2: layout.width, y2: branch.y,
+                stroke: branchIndex === 0 ? "#475569" : "#334155", "stroke-width": 1
+            }));
+
+            if (branch.branch_name || branch.name) {
+                svg.appendChild(createForeignText(
+                    layout.roleHeaderWidth + 8, branch.y + 6, 180, 18,
+                    "swimlane-branch-label",
+                    `<div>${escapeHtml(getLocalizedText(branch.branch_name || branch.name, locale, fallbackLocale))}</div>`
+                ));
+            }
+        });
+    });
+
+    // Edge routing
+    const occupiedHorizY = new Map();
+    const nodeRect = [];
+    layout.nodeLayouts.forEach(nl => {
+        nodeRect.push({ x: nl.x, y: nl.y, w: nl.width, h: nl.height });
+    });
+
+    function getConnectionPoint(node, edgeType, isSource, targetNode, specifiedSide) {
+        const nodeType = node.node_type || node.type;
+        const isDecision = nodeType === "decision";
+
+        if (specifiedSide) {
+            if (specifiedSide === "right") return { x: node.x + node.width, y: node.centerY, side: "right" };
+            if (specifiedSide === "left") return { x: node.x, y: node.centerY, side: "left" };
+            if (specifiedSide === "top") return { x: node.centerX, y: node.y, side: "top" };
+            if (specifiedSide === "bottom") return { x: node.centerX, y: node.y + node.height, side: "bottom" };
+        }
+
+        if (isDecision && isSource) {
+            if (edgeType === "feedback") {
+                if (targetNode && targetNode.centerX < node.centerX) return { x: node.x, y: node.centerY, side: "left" };
+                if (targetNode && targetNode.centerX > node.centerX) return { x: node.x + node.width, y: node.centerY, side: "right" };
+                return { x: node.x, y: node.centerY, side: "left" };
+            }
+            return { x: node.centerX, y: node.y + node.height, side: "bottom" };
+        }
+
+        if (isSource) {
+            if (targetNode) {
+                const dx = targetNode.centerX - node.centerX;
+                if (dx < -80) return { x: node.x, y: node.centerY, side: "left" };
+                if (dx > 80) return { x: node.x + node.width, y: node.centerY, side: "right" };
+            }
+            return { x: node.centerX, y: node.y + node.height, side: "bottom" };
+        }
+
+        if (targetNode) {
+            const dx = targetNode.centerX - node.centerX;
+            if (dx < -60) return { x: node.x, y: node.centerY, side: "left" };
+            if (dx > 60) return { x: node.x + node.width, y: node.centerY, side: "right" };
+        }
+        return { x: node.centerX, y: node.y, side: "top" };
+    }
+
+    function horizLineHitsNode(y, x1, x2) {
+        const minX = Math.min(x1, x2);
+        const maxX = Math.max(x1, x2);
+        return nodeRect.some(r => y > r.y && y < r.y + r.h && minX < r.x + r.w && maxX > r.x);
+    }
+
+    function isHorizYOccupied(y, startX, endX) {
+        const minGap = 12;
+        const entries = occupiedHorizY.get(Math.round(y)) || [];
+        const edgeOverlap = entries.some(([s, e]) => !(endX + minGap < s || startX - minGap > e));
+        const nodeHit = horizLineHitsNode(y, startX, endX);
+        return edgeOverlap || nodeHit;
+    }
+
+    function occupyHorizY(y, startX, endX) {
+        const key = Math.round(y);
+        if (!occupiedHorizY.has(key)) occupiedHorizY.set(key, []);
+        occupiedHorizY.get(key).push([Math.min(startX, endX), Math.max(startX, endX)]);
+    }
+
+    function findClearHorizY(preferredY, startX, endX) {
+        let y = preferredY;
+        for (let step = 0; step < 30; step++) {
+            const candidates = [preferredY + step * 7, preferredY - step * 7];
+            for (const c of candidates) {
+                if (!isHorizYOccupied(c, startX, endX)) { y = c; break; }
+            }
+            if (y !== preferredY) break;
+        }
+        occupyHorizY(y, startX, endX);
+        return y;
+    }
+
+    function buildPath(start, end) {
+        const sameX = Math.abs(start.x - end.x) < 5;
+        const goingDown = start.y < end.y;
+
+        if (sameX && (end.side === "top" || end.side === "bottom")) {
+            return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}`, mx: start.x, my: (start.y + end.y) / 2 };
+        }
+
+        if (start.side === "bottom" && end.side === "left" && start.x < end.x) {
+            const horY = findClearHorizY(end.y, start.x, end.x);
+            return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY}`, mx: (start.x + end.x) / 2, my: horY };
+        }
+        if (start.side === "bottom" && end.side === "right" && start.x > end.x) {
+            const horY = findClearHorizY(end.y, start.x, end.x);
+            return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY}`, mx: (start.x + end.x) / 2, my: horY };
+        }
+        if (start.side === "bottom" && end.side === "left") {
+            const horY = findClearHorizY(end.y, start.x, end.x);
+            return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}`, mx: (start.x + end.x) / 2, my: horY };
+        }
+        if (start.side === "bottom" && end.side === "right") {
+            const horY = findClearHorizY(end.y, start.x, end.x);
+            return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}`, mx: (start.x + end.x) / 2, my: horY };
+        }
+
+        const horY = findClearHorizY((start.y + end.y) / 2, start.x, end.x);
+        return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}`, mx: (start.x + end.x) / 2, my: horY };
+    }
+
+    // Render edges
+    const edges = data.edges || [];
+    edges.forEach(edge => {
+        const fromId = edge.from_node_id || edge.from;
+        const toId = edge.to_node_id || edge.to;
+        const fromNode = layout.nodeLayouts.get(fromId);
+        const toNode = layout.nodeLayouts.get(toId);
+        if (!fromNode || !toNode) return;
+
+        const markerId = `arrow-${locale.replace(/[^a-zA-Z0-9]/g, "-")}`;
+        const edgeType = edge.edge_type || edge.type;
+
+        // Self loop
+        if (fromId === toId) {
+            const node = fromNode;
+            const loopOffset = 50;
+            const loopHeight = 40;
+            const startX = node.x + node.width;
+            const startY = node.centerY;
+            const cp1x = startX + loopOffset;
+            const cp1y = startY - loopHeight;
+            const cp2x = startX + loopOffset;
+            const cp2y = startY + loopHeight;
+            const pathData = `M ${startX} ${startY} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${startX} ${startY}`;
+
+            svg.appendChild(createSvgElement("path", {
+                d: pathData, fill: "none",
+                stroke: edgeType === "feedback" ? "#f97316" : edgeType === "dependency" ? "#8b5cf6" : "#3b82f6",
+                "stroke-width": 2.2,
+                "stroke-dasharray": edgeType === "dependency" ? "7 5" : edgeType === "feedback" ? "10 6" : "none",
+                "marker-end": `url(#${markerId})`
+            }));
+
+            if (edge.label) {
+                const label = getLocalizedText(edge.label, locale, fallbackLocale);
+                svg.appendChild(createForeignText(startX + loopOffset - 35, startY - loopHeight - 22, 70, 20, "swimlane-edge-label",
+                    `<div>${escapeHtml(label)}</div>`));
+            }
+            return;
+        }
+
+        const start = getConnectionPoint(fromNode, edgeType, true, toNode, edge.source_side || edge.sourceSide);
+        const end = getConnectionPoint(toNode, edgeType, false, fromNode, edge.target_side || edge.targetSide);
+        const { d: pathData, mx: midX, my: midY } = buildPath(start, end);
+
+        svg.appendChild(createSvgElement("path", {
+            d: pathData, fill: "none",
+            stroke: edgeType === "feedback" ? "#f97316" : edgeType === "dependency" ? "#8b5cf6" : "#3b82f6",
+            "stroke-width": 2.2,
+            "stroke-dasharray": edgeType === "dependency" ? "7 5" : edgeType === "feedback" ? "10 6" : "none",
+            "marker-end": `url(#${markerId})`
+        }));
+
+        if (edge.label) {
+            const label = getLocalizedText(edge.label, locale, fallbackLocale);
+            svg.appendChild(createForeignText(midX - 70, midY - 14, 140, 28, "swimlane-edge-label",
+                `<div>${escapeHtml(label)}</div>`));
+        }
+    });
+
+    // Render nodes
+    data.nodes.forEach(node => {
+        const nodeId = node.node_id || node.id;
+        const nodeLayout = layout.nodeLayouts.get(nodeId);
+        if (!nodeLayout) return;
+
+        const nodeType = node.node_type || node.type;
+
+        // Create node group for click handling
+        const nodeGroup = createSvgElement("g", {
+            class: "swimlane-node-group",
+            "data-node-id": nodeId,
+            style: "cursor: pointer;"
+        });
+        nodeGroup.addEventListener("click", () => showNodeDetailModal(nodeId));
+
+        if (nodeType === "decision") {
+            const cx = nodeLayout.x + nodeLayout.width / 2;
+            const cy = nodeLayout.y + nodeLayout.height / 2;
+            const points = `${cx},${nodeLayout.y} ${nodeLayout.x + nodeLayout.width},${cy} ${cx},${nodeLayout.y + nodeLayout.height} ${nodeLayout.x},${cy}`;
+            nodeGroup.appendChild(createSvgElement("polygon", {
+                points, class: `swimlane-node swimlane-node-${nodeType}`
+            }));
+        } else {
+            nodeGroup.appendChild(createSvgElement("rect", {
+                x: nodeLayout.x, y: nodeLayout.y,
+                width: nodeLayout.width, height: nodeLayout.height,
+                rx: 12, class: `swimlane-node swimlane-node-${nodeType || "task"}`
+            }));
+        }
+
+        // Node content
+        const outputText = [];
+        const nodeArtifacts = [];
+        const outputIds = node.output_ids || node.outputIds || [];
+        if (Array.isArray(outputIds) && Array.isArray(data.artifacts)) {
+            outputIds.forEach(outputId => {
+                const artifact = data.artifacts.find(item => (item.artifact_id || item.id) === outputId);
+                if (artifact) {
+                    outputText.push(getLocalizedText(artifact.artifact_name || artifact.name, locale, fallbackLocale));
+                    nodeArtifacts.push(artifact);
+                }
+            });
+        }
+
+        if (Array.isArray(node.outputs)) {
+            node.outputs.forEach(output => {
+                outputText.push(getLocalizedText(output, locale, fallbackLocale));
+            });
+        }
+
+        nodeGroup.appendChild(createForeignText(
+            nodeLayout.x + 10, nodeLayout.y + 8,
+            nodeLayout.width - 20, nodeLayout.height - 16,
+            "swimlane-node-content",
+            `
+                <div class="swimlane-node-title">${escapeHtml(getLocalizedText(node.title, locale, fallbackLocale))}</div>
+                ${outputText.length ? `<div class="swimlane-node-output">${escapeHtml(outputText.join(" / "))}</div>` : ""}
+            `
+        ));
+
+        // Artifact icons
+        if (nodeArtifacts.length > 0) {
+            const iconGroupX = nodeLayout.x + nodeLayout.width - 8;
+            const iconGroupY = nodeLayout.y + nodeLayout.height / 2 - 10;
+            const iconGroup = createArtifactIconGroup(nodeArtifacts, iconGroupX, iconGroupY, locale, fallbackLocale);
+            nodeGroup.appendChild(iconGroup);
+        }
+
+        svg.appendChild(nodeGroup);
+    });
+
+    scroller.appendChild(svg);
+    wrapper.appendChild(scroller);
+    container.appendChild(wrapper);
+
+    return { locale, width: layout.width, height: layout.height };
+}
+
+async function loadAndRender() {
+    const templateId = document.getElementById('templateId').value;
+    const container = document.getElementById('container');
+
+    container.innerHTML = `
+        <div class="loading">
+            <div class="loading-spinner"></div>
+            <div>正在加载泳道图数据...</div>
+        </div>
+    `;
+
+    try {
+        const response = await fetch(`${API_BASE}/templates/${templateId}`);
+        const data = await response.json();
+
+        if (data.success && data.data) {
+            currentData = data.data;
+            renderSwimlaneDiagram(container, currentData, { locale: currentLocale });
+        } else {
+            container.innerHTML = `
+                <div class="error">
+                    <div style="font-size: 48px; margin-bottom: 16px;">❌</div>
+                    <div>加载失败</div>
+                    <div style="font-size: 13px; margin-top: 8px;">${data.message || '未知错误'}</div>
+                </div>
+            `;
+        }
+    } catch (error) {
+        container.innerHTML = `
+            <div class="error">
+                <div style="font-size: 48px; margin-bottom: 16px;">❌</div>
+                <div>加载失败</div>
+                <div style="font-size: 13px; margin-top: 8px;">${error.message}</div>
+            </div>
+        `;
+    }
+}
+
+window.addEventListener('load', loadAndRender);
+
+// Node Detail Modal Functions
+function showNodeDetailModal(nodeId) {
+    const node = currentData?.nodes?.find(n => (n.node_id || n.id) === nodeId);
+    if (!node) return;
+
+    const modal = document.getElementById('nodeDetailModal');
+    const content = document.getElementById('modalContent');
+    
+    // Get related data
+    const nodeType = node.node_type || node.type || 'task';
+    const title = getLocalizedText(node.title, currentLocale, 'zh-CN');
+    const description = getLocalizedText(node.description, currentLocale, 'zh-CN');
+    const role = currentData?.roles?.find(r => (r.role_id || r.id) === (node.role_id || node.roleId));
+    const stage = currentData?.stages?.find(s => (s.stage_id || s.id) === (node.stage_id || node.stageId));
+    const branch = currentData?.branches?.find(b => (b.branch_id || b.id) === (node.branch_id || node.branchId));
+    
+    // Get artifacts
+    const nodeArtifacts = [];
+    const outputIds = node.output_ids || node.outputIds || [];
+    if (Array.isArray(outputIds) && Array.isArray(currentData?.artifacts)) {
+        outputIds.forEach(outputId => {
+            const artifact = currentData.artifacts.find(a => (a.artifact_id || a.id) === outputId);
+            if (artifact) nodeArtifacts.push(artifact);
+        });
+    }
+    
+    // Get upstream and downstream nodes
+    const upstreamEdges = currentData?.edges?.filter(e => (e.to_node_id || e.to) === nodeId) || [];
+    const downstreamEdges = currentData?.edges?.filter(e => (e.from_node_id || e.from) === nodeId) || [];
+    
+    content.innerHTML = `
+        <div class="modal-header">
+            <h3>${escapeHtml(title)}</h3>
+            <span class="node-type-badge node-type-${nodeType}">${getNodeTypeLabel(nodeType)}</span>
+        </div>
+        
+        <div class="modal-section">
+            <h4>基本信息</h4>
+            <div class="info-grid">
+                <div class="info-item">
+                    <span class="info-label">节点ID:</span>
+                    <span class="info-value">${nodeId}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">所属角色:</span>
+                    <span class="info-value">${escapeHtml(getLocalizedText(role?.role_name || role?.name, currentLocale, 'zh-CN'))}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">所属阶段:</span>
+                    <span class="info-value">${escapeHtml(getLocalizedText(stage?.stage_name || stage?.name, currentLocale, 'zh-CN'))}</span>
+                </div>
+                ${branch ? `
+                <div class="info-item">
+                    <span class="info-label">所属分支:</span>
+                    <span class="info-value">${escapeHtml(getLocalizedText(branch?.branch_name || branch?.name, currentLocale, 'zh-CN'))}</span>
+                </div>
+                ` : ''}
+            </div>
+        </div>
+        
+        ${description ? `
+        <div class="modal-section">
+            <h4>描述</h4>
+            <p class="description-text">${escapeHtml(description)}</p>
+        </div>
+        ` : ''}
+        
+        ${nodeArtifacts.length > 0 ? `
+        <div class="modal-section">
+            <h4>产出物 (${nodeArtifacts.length})</h4>
+            <div class="artifact-list">
+                ${nodeArtifacts.map(a => `
+                    <div class="artifact-item">
+                        <span class="artifact-icon">📄</span>
+                        <span>${escapeHtml(getLocalizedText(a.artifact_name || a.name, currentLocale, 'zh-CN'))}</span>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+        ` : ''}
+        
+        <div class="modal-section">
+            <h4>节点关系</h4>
+            <div class="relation-section">
+                <div class="relation-column">
+                    <h5>上游节点 (${upstreamEdges.length})</h5>
+                    ${upstreamEdges.length > 0 ? `
+                        <ul class="relation-list">
+                            ${upstreamEdges.map(e => {
+                                const fromNode = currentData?.nodes?.find(n => (n.node_id || n.id) === (e.from_node_id || e.from));
+                                return fromNode ? `
+                                    <li onclick="highlightNode('${e.from_node_id || e.from}')">
+                                        ${escapeHtml(getLocalizedText(fromNode.title, currentLocale, 'zh-CN'))}
+                                    </li>
+                                ` : '';
+                            }).join('')}
+                        </ul>
+                    ` : '<p class="no-data">无上游节点</p>'}
+                </div>
+                <div class="relation-column">
+                    <h5>下游节点 (${downstreamEdges.length})</h5>
+                    ${downstreamEdges.length > 0 ? `
+                        <ul class="relation-list">
+                            ${downstreamEdges.map(e => {
+                                const toNode = currentData?.nodes?.find(n => (n.node_id || n.id) === (e.to_node_id || e.to));
+                                return toNode ? `
+                                    <li onclick="highlightNode('${e.to_node_id || e.to}')">
+                                        ${escapeHtml(getLocalizedText(toNode.title, currentLocale, 'zh-CN'))}
+                                    </li>
+                                ` : '';
+                            }).join('')}
+                        </ul>
+                    ` : '<p class="no-data">无下游节点</p>'}
+                </div>
+            </div>
+        </div>
+        
+        <div class="modal-actions">
+            <button class="btn-primary" onclick="editNode('${nodeId}')">编辑节点</button>
+            <button class="btn-secondary" onclick="viewNodeInstances('${nodeId}')">查看实例</button>
+            <button class="btn-danger" onclick="deleteNode('${nodeId}')">删除节点</button>
+        </div>
+    `;
+    
+    modal.style.display = 'block';
+    setTimeout(() => modal.classList.add('show'), 10);
+}
+
+function closeNodeDetailModal() {
+    const modal = document.getElementById('nodeDetailModal');
+    modal.classList.remove('show');
+    setTimeout(() => modal.style.display = 'none', 300);
+}
+
+function getNodeTypeLabel(type) {
+    const labels = {
+        'task': '任务',
+        'review': '审核',
+        'decision': '决策',
+        'milestone': '里程碑',
+        'output': '输出'
+    };
+    return labels[type] || type;
+}
+
+function highlightNode(nodeId) {
+    // Remove previous highlights
+    document.querySelectorAll('.swimlane-node').forEach(n => {
+        n.style.filter = '';
+    });
+    
+    // Highlight the node
+    const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+    if (nodeElement) {
+        nodeElement.style.filter = 'drop-shadow(0 0 20px #f59e0b)';
+        setTimeout(() => {
+            nodeElement.style.filter = '';
+        }, 2000);
+    }
+}
+
+function editNode(nodeId) {
+    alert('编辑节点功能开发中...\n节点ID: ' + nodeId);
+}
+
+function viewNodeInstances(nodeId) {
+    alert('查看节点实例功能开发中...\n节点ID: ' + nodeId);
+}
+
+function deleteNode(nodeId) {
+    if (confirm('确定要删除此节点吗？此操作不可撤销。')) {
+        alert('删除节点功能开发中...\n节点ID: ' + nodeId);
+    }
+}
+
+// Search Functions
+function searchNodes(keyword) {
+    if (!keyword || !currentData) return;
+    
+    const lowerKeyword = keyword.toLowerCase();
+    const matchedNodes = currentData.nodes.filter(node => {
+        const title = getLocalizedText(node.title, currentLocale, 'zh-CN').toLowerCase();
+        return title.includes(lowerKeyword);
+    });
+    
+    // Clear previous highlights
+    document.querySelectorAll('.swimlane-node').forEach(n => {
+        n.style.filter = '';
+        n.style.opacity = '1';
+    });
+    
+    if (matchedNodes.length > 0) {
+        matchedNodes.forEach(node => {
+            const nodeId = node.node_id || node.id;
+            const nodeElement = document.querySelector(`[data-node-id="${nodeId}"]`);
+            if (nodeElement) {
+                nodeElement.querySelector('.swimlane-node').style.filter = 'drop-shadow(0 0 15px #f59e0b)';
+            }
+        });
+        
+        // Dim other nodes
+        document.querySelectorAll('.swimlane-node-group').forEach(group => {
+            const nodeId = group.getAttribute('data-node-id');
+            const isMatched = matchedNodes.some(n => (n.node_id || n.id) === nodeId);
+            if (!isMatched) {
+                group.style.opacity = '0.3';
+            }
+        });
+    }
+}
+
+function resetSearch() {
+    document.getElementById('searchInput').value = '';
+    document.querySelectorAll('.swimlane-node').forEach(n => {
+        n.style.filter = '';
+    });
+    document.querySelectorAll('.swimlane-node-group').forEach(group => {
+        group.style.opacity = '1';
+    });
+}
+
+// Close modal when clicking outside
+window.onclick = function(event) {
+    const modal = document.getElementById('nodeDetailModal');
+    if (event.target === modal) {
+        closeNodeDetailModal();
+    }
+}
+
+// Edit Mode Functions
+let isEditMode = false;
+let selectedNodeId = null;
+
+function toggleEditMode() {
+    isEditMode = !isEditMode;
+    const btn = document.getElementById('editModeBtn');
+    const container = document.getElementById('container');
+    
+    if (isEditMode) {
+        btn.textContent = '退出编辑模式';
+        btn.classList.add('active');
+        container.classList.add('edit-mode');
+        showNotification('已进入编辑模式，点击节点进行编辑');
+    } else {
+        btn.textContent = '进入编辑模式';
+        btn.classList.remove('active');
+        container.classList.remove('edit-mode');
+        selectedNodeId = null;
+        showNotification('已退出编辑模式');
+    }
+}
+
+function showNotification(message, type = 'info') {
+    const notification = document.createElement('div');
+    notification.className = `notification ${type}`;
+    notification.textContent = message;
+    document.body.appendChild(notification);
+    
+    setTimeout(() => {
+        notification.classList.add('show');
+    }, 10);
+    
+    setTimeout(() => {
+        notification.classList.remove('show');
+        setTimeout(() => notification.remove(), 300);
+    }, 3000);
+}
+
+function exportSVG() {
+    const svg = document.querySelector('.swimlane-diagram-svg');
+    if (!svg) {
+        showNotification('请先加载泳道图', 'error');
+        return;
+    }
+    
+    const svgData = new XMLSerializer().serializeToString(svg);
+    const blob = new Blob([svgData], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `swimlane-${currentData?.template_id || 'diagram'}.svg`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    
+    showNotification('SVG 导出成功');
+}
+</script>
+
+<!-- Node Detail Modal -->
+<div id="nodeDetailModal" class="modal">
+    <div class="modal-content" id="modalContent">
+        <span class="close-btn" onclick="closeNodeDetailModal()">&times;</span>
+    </div>
+</div>
+
+<style>
+/* Modal Styles */
+.modal {
+    display: none;
+    position: fixed;
+    z-index: 1000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.7);
+    backdrop-filter: blur(4px);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.modal.show {
+    opacity: 1;
+}
+
+.modal-content {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    margin: 5% auto;
+    padding: 0;
+    border-radius: 16px;
+    width: 90%;
+    max-width: 700px;
+    max-height: 80vh;
+    overflow-y: auto;
+    border: 1px solid #334155;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+    transform: translateY(-20px);
+    transition: transform 0.3s ease;
+}
+
+.modal.show .modal-content {
+    transform: translateY(0);
+}
+
+.close-btn {
+    position: absolute;
+    right: 20px;
+    top: 20px;
+    color: #94a3b8;
+    font-size: 28px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: color 0.2s;
+    z-index: 10;
+}
+
+.close-btn:hover {
+    color: #fff;
+}
+
+.modal-header {
+    padding: 24px 24px 16px;
+    border-bottom: 1px solid #334155;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 20px;
+    color: #fff;
+}
+
+.node-type-badge {
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.node-type-task { background: rgba(59, 130, 246, 0.2); color: #3b82f6; border: 1px solid #3b82f6; }
+.node-type-review { background: rgba(139, 92, 246, 0.2); color: #8b5cf6; border: 1px solid #8b5cf6; }
+.node-type-decision { background: rgba(249, 115, 22, 0.2); color: #f97316; border: 1px solid #f97316; }
+.node-type-milestone { background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid #10b981; }
+.node-type-output { background: rgba(34, 197, 94, 0.2); color: #22c55e; border: 1px solid #22c55e; }
+
+.modal-section {
+    padding: 20px 24px;
+    border-bottom: 1px solid #334155;
+}
+
+.modal-section:last-of-type {
+    border-bottom: none;
+}
+
+.modal-section h4 {
+    margin: 0 0 12px 0;
+    font-size: 14px;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.info-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 12px;
+}
+
+.info-item {
+    display: flex;
+    gap: 8px;
+}
+
+.info-label {
+    color: #64748b;
+    font-size: 13px;
+    min-width: 80px;
+}
+
+.info-value {
+    color: #e2e8f0;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.description-text {
+    color: #cbd5e1;
+    font-size: 14px;
+    line-height: 1.6;
+    margin: 0;
+}
+
+.artifact-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.artifact-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    background: rgba(59, 130, 246, 0.1);
+    border: 1px solid rgba(59, 130, 246, 0.3);
+    border-radius: 8px;
+    font-size: 13px;
+    color: #e2e8f0;
+}
+
+.relation-section {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.relation-column h5 {
+    margin: 0 0 10px 0;
+    font-size: 13px;
+    color: #64748b;
+}
+
+.relation-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.relation-list li {
+    padding: 8px 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 6px;
+    margin-bottom: 6px;
+    font-size: 13px;
+    color: #e2e8f0;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.relation-list li:hover {
+    background: rgba(59, 130, 246, 0.2);
+}
+
+.no-data {
+    color: #64748b;
+    font-size: 13px;
+    font-style: italic;
+}
+
+.modal-actions {
+    padding: 20px 24px;
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    border-top: 1px solid #334155;
+}
+
+.modal-actions button {
+    padding: 10px 20px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+    border: none;
+}
+
+.btn-primary {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+
+.btn-primary:hover {
+    opacity: 0.9;
+}
+
+.btn-secondary {
+    background: rgba(255, 255, 255, 0.1);
+    color: #e2e8f0;
+    border: 1px solid #475569;
+}
+
+.btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.btn-danger {
+    background: rgba(239, 68, 68, 0.2);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.5);
+}
+
+.btn-danger:hover {
+    background: rgba(239, 68, 68, 0.3);
+}
+
+/* Notification Styles */
+.notification {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    padding: 16px 24px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 500;
+    z-index: 9999;
+    transform: translateX(150%);
+    transition: transform 0.3s ease;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+}
+
+.notification.show {
+    transform: translateX(0);
+}
+
+.notification.info {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+}
+
+.notification.success {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: white;
+}
+
+.notification.error {
+    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    color: white;
+}
+
+/* Edit Mode Styles */
+.edit-mode .swimlane-node-group {
+    cursor: move !important;
+}
+
+.edit-mode .swimlane-node-group:hover .swimlane-node {
+    filter: drop-shadow(0 0 10px #f59e0b);
+    stroke: #f59e0b;
+    stroke-width: 3;
+}
+
+/* Scrollbar for modal */
+.modal-content::-webkit-scrollbar {
+    width: 8px;
+}
+
+.modal-content::-webkit-scrollbar-track {
+    background: #0f172a;
+}
+
+.modal-content::-webkit-scrollbar-thumb {
+    background: #334155;
+    border-radius: 4px;
+}
+
+.modal-content::-webkit-scrollbar-thumb:hover {
+    background: #475569;
+}
+</style>
+
+</body>
+</html>

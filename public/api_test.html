@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>API 测试</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background: #1a1a2e; color: #fff; }
+        pre { background: #16213e; padding: 20px; border-radius: 8px; overflow-x: auto; }
+        .error { color: #ef4444; }
+        .success { color: #10b981; }
+        button { padding: 10px 20px; margin: 10px 5px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>API 测试页面</h1>
+    <button onclick="testAPI()">测试 API</button>
+    <button onclick="clearOutput()">清空</button>
+    <h2>输出:</h2>
+    <pre id="output">点击按钮测试API...</pre>
+
+    <script>
+        async function testAPI() {
+            const output = document.getElementById('output');
+            output.innerHTML = '正在请求...';
+            
+            try {
+                const url = 'http://localhost:8090/api/v1/swimlane/public/templates/cmit-kb-update-full-flow';
+                output.innerHTML = `请求URL: ${url}\n\n`;
+                
+                const response = await fetch(url);
+                output.innerHTML += `状态码: ${response.status}\n`;
+                output.innerHTML += `状态文本: ${response.statusText}\n\n`;
+                
+                const headers = {};
+                response.headers.forEach((value, key) => headers[key] = value);
+                output.innerHTML += `响应头:\n${JSON.stringify(headers, null, 2)}\n\n`;
+                
+                const text = await response.text();
+                output.innerHTML += `响应内容 (前1000字符):\n${text.substring(0, 1000)}`;
+                
+                try {
+                    const json = JSON.parse(text);
+                    output.innerHTML += `\n\n解析后的JSON:\n`;
+                    output.innerHTML += `success: ${json.success}\n`;
+                    output.innerHTML += `code: ${json.code}\n`;
+                    output.innerHTML += `message: ${json.message}\n`;
+                    if (json.data) {
+                        output.innerHTML += `template_id: ${json.data.template_id}\n`;
+                        output.innerHTML += `template_name: ${json.data.template_name}\n`;
+                        output.innerHTML += `roles count: ${json.data.roles?.length || 0}\n`;
+                        output.innerHTML += `stages count: ${json.data.stages?.length || 0}\n`;
+                        output.innerHTML += `nodes count: ${json.data.nodes?.length || 0}\n`;
+                    }
+                } catch (e) {
+                    output.innerHTML += `\n\nJSON解析错误: ${e.message}`;
+                }
+                
+                output.className = 'success';
+            } catch (e) {
+                output.innerHTML = `请求失败!\n错误: ${e.message}\n类型: ${e.name}`;
+                output.className = 'error';
+            }
+        }
+        
+        function clearOutput() {
+            document.getElementById('output').innerHTML = '';
+        }
+    </script>
+</body>
+</html>
