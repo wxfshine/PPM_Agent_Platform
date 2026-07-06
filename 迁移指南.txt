@@ -1,0 +1,45 @@
+迁移到另一台机器使用 Python 3.12，源代码本身不需要修改，代码中都是通过模块导入（from argon2 import ...）而非硬编码路径。只需修改环境配置文件。
+
+需要修改的文件
+1. .env 文件（最关键）
+新机器上复制 .env.example 并重命名为 .env，修改以下配置：
+
+配置项	当前值	迁移后需改为
+DB_PASSWORD	wxf123	新机器的 MySQL 密码
+SECRET_KEY	占位符	生成新的随机密钥
+ENCRYPTION_KEY	当前密钥	生成新的 32 字节密钥
+OCR_PATH	C:\Program Files\Tesseract-OCR\tesseract.exe	新机器的 Tesseract 路径（未安装则留空）
+2. requirements.txt（已修复）
+上一轮已添加 argon2-cffi==23.1.0 和 aiomysql==0.2.0，确保新机器上 pip install -r requirements.txt 能完整安装所有依赖。
+
+新机器上的完整部署步骤
+
+Bash
+
+# 1. 后端环境
+cd PPM_Agent_Platform
+python -m venv venv          # 创建虚拟环境
+venv\Scripts\activate        # 激活
+pip install -r requirements.txt
+
+# 2. 配置环境变量
+copy .env.example .env       # 然后编辑 .env，修改 DB_PASSWORD 等
+
+# 3. 初始化数据库
+python scripts/init_db.py
+python scripts/init_data.py
+# 或用密码重置脚本
+python scripts/regenerate_passwords.py
+
+# 4. 启动后端
+python main.py
+
+# 5. 前端环境
+cd frontend
+npm install
+npm run dev
+不需要修改的文件
+所有 .py 源代码文件 — 使用模块导入，无硬编码 Python 路径
+Dockerfile / docker-compose.yml — 使用标准基础镜像和容器内路径
+frontend/ 下的前端代码 — 使用代理转发，无环境依赖
+简而言之：只需改 .env 文件 + 确保依赖安装完整即可。代码本身是环境无关的。

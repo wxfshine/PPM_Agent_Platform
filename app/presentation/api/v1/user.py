@@ -80,12 +80,12 @@ async def login(request: LoginRequest):
     """
     try:
         # DEBUG: 打印登录请求信息
-        logger.info(f"[DEBUG] Login attempt: email={request.email}, password={'*' * len(request.password)}")
+        logger.info(f"[DEBUG] Login attempt: email={request.email}, password_len={len(request.password)}")
         
         result = await user_management_service.authenticate(request.email, request.password)
         
         # DEBUG: 打印认证结果
-        logger.info(f"[DEBUG] Authenticate result: {result}")
+        logger.info(f"[DEBUG] Authenticate result type: {type(result)}, value: {result is not None}")
         
         if not result:
             # DEBUG: 查询用户是否存在

@@ -15,7 +15,9 @@ from app.config import settings
 class Role(str):
     """角色枚举"""
     SUPER_ADMIN = "super_admin"
+    ADMIN = "admin"
     PM = "pm"
+    MEMBER = "member"
     TEST_LEAD = "test_lead"
     TESTER = "tester"
     DEVELOPER = "developer"
@@ -26,12 +28,21 @@ class Role(str):
         """获取所有角色"""
         return {
             cls.SUPER_ADMIN,
+            cls.ADMIN,
             cls.PM,
+            cls.MEMBER,
             cls.TEST_LEAD,
             cls.TESTER,
             cls.DEVELOPER,
             cls.RELEASE
         }
+
+
+ROLE_MAPPING = {
+    "admin": Role.SUPER_ADMIN,
+    "pm": Role.PM,
+    "member": Role.DEVELOPER,
+}
 
 
 class Permission(str):
@@ -155,6 +166,24 @@ class RBACManager:
     """
     
     @staticmethod
+    def _map_role(role: str) -> str:
+        """
+        角色映射：将用户模型中的角色映射到RBAC角色
+        
+        Args:
+            role: 用户角色（admin/pm/member）
+            
+        Returns:
+            str: 映射后的RBAC角色
+        """
+        mapped = ROLE_MAPPING.get(role.lower())
+        if mapped:
+            logger.debug(f"Role mapping: {role} -> {mapped}")
+            return mapped
+        logger.warning(f"Unknown role: {role}, using default permissions")
+        return role
+    
+    @staticmethod
     def get_role_permissions(role: str) -> Set[str]:
         """
         获取角色的权限集合
@@ -165,7 +194,8 @@ class RBACManager:
         Returns:
             Set[str]: 权限集合
         """
-        return ROLE_PERMISSIONS.get(role, set())
+        mapped_role = RBACManager._map_role(role)
+        return ROLE_PERMISSIONS.get(mapped_role, set())
     
     @staticmethod
     def check_permission(user_role: str, required_permission: str) -> bool:

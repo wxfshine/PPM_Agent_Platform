@@ -1,0 +1,37 @@
+这是启动前后端服务的命令：
+
+启动后端服务：
+
+bash
+
+插入到终端中
+
+复制
+cd c:/Users/wangxf/source/repos/PPM_Agent_Platform
+python main.py
+启动前端服务（新终端窗口）：
+
+bash
+
+插入到终端中
+
+复制
+cd c:/Users/wangxf/source/repos/PPM_Agent_Platform/frontend
+npm run dev
+访问地址：
+
+前端：http://localhost:3002 （或 3000）
+后端 API：http://localhost:8000
+API 文档：http://localhost:8000/docs
+登录账号：
+
+角色	邮箱	密码
+管理员	wangxf@example.com	wxf123
+项目经理	wangxf_pm@example.com	wxf_pm
+成员	wangxf_member@example.com	wxf_member
+建议启动顺序：
+
+先启动后端服务（确保 8000 端口正常）
+再启动前端服务
+浏览器访问 http://localhost:3002
+如果遇到端口占用问题，前端会自动切换到下一个可用端口（如 3003）。

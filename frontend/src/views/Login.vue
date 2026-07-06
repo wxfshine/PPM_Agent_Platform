@@ -51,18 +51,19 @@
       </el-form>
       
       <div class="test-accounts">
-        <el-divider>测试账号</el-divider>
-        <el-row :gutter="10">
-          <el-col :span="8">
-            <el-tag size="small" type="danger">管理员: wangxf</el-tag>
-          </el-col>
-          <el-col :span="8">
-            <el-tag size="small" type="warning">PM: wangxf_pm</el-tag>
-          </el-col>
-          <el-col :span="8">
-            <el-tag size="small" type="info">成员: wangxf_member</el-tag>
-          </el-col>
-        </el-row>
+        <el-divider>测试账号（使用邮箱登录）</el-divider>
+        <div class="account-item">
+          <el-tag size="small" type="danger">管理员</el-tag>
+          <span class="account-detail">wangxf@example.com / wxf123</span>
+        </div>
+        <div class="account-item">
+          <el-tag size="small" type="warning">项目经理</el-tag>
+          <span class="account-detail">wangxf_pm@example.com / wxf_pm</span>
+        </div>
+        <div class="account-item">
+          <el-tag size="small" type="info">项目成员</el-tag>
+          <span class="account-detail">wangxf_member@example.com / wxf_member</span>
+        </div>
       </div>
     </el-card>
   </div>
@@ -149,8 +150,22 @@ const handleLogin = async () => {
   margin-top: 20px;
 }
 
-.test-accounts .el-tag {
-  width: 100%;
-  text-align: center;
+.account-item {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8px;
+  gap: 10px;
+}
+
+.account-item .el-tag {
+  flex-shrink: 0;
+  min-width: 70px;
+  justify-content: center;
+}
+
+.account-detail {
+  font-size: 13px;
+  color: #606266;
+  font-family: Consolas, Monaco, monospace;
 }
 </style>

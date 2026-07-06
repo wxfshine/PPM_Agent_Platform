@@ -19,7 +19,6 @@ from app.security.auth_rbac import RBACManager, Permission
 try:
     from argon2 import PasswordHasher
     from argon2.exceptions import VerifyMismatchError
-    ARGON2_AVAILABLE = True
     ph = PasswordHasher(
         time_cost=3,
         memory_cost=65536,
@@ -27,9 +26,17 @@ try:
         hash_len=32,
         salt_len=16
     )
-except ImportError:
+    ARGON2_AVAILABLE = True
+    logger.info("[AUTH] Argon2-cffi loaded successfully")
+except ImportError as e:
     ARGON2_AVAILABLE = False
     ph = None
+    logger.warning(f"[AUTH] Argon2-cffi not available (ImportError): {e}")
+    logger.warning("[AUTH] Please install: pip install argon2-cffi")
+except Exception as e:
+    ARGON2_AVAILABLE = False
+    ph = None
+    logger.warning(f"[AUTH] Argon2-cffi init failed ({type(e).__name__}): {e}")
 
 
 class UserManagementService:
@@ -79,6 +86,10 @@ class UserManagementService:
         Returns:
             bool: 是否匹配
         """
+        logger.info(f"[DEBUG] _verify_password called")
+        logger.info(f"[DEBUG] password len: {len(password)}, hash prefix: {password_hash[:30]}...")
+        logger.info(f"[DEBUG] ARGON2_AVAILABLE: {ARGON2_AVAILABLE}")
+        
         if password_hash.startswith("pbkdf2:"):
             # 旧格式 PBKDF2 验证
             parts = password_hash.split(":")
@@ -95,13 +106,18 @@ class UserManagementService:
         elif ARGON2_AVAILABLE and ph:
             # Argon2id 验证
             try:
+                logger.info(f"[DEBUG] Attempting Argon2 verification...")
                 ph.verify(password_hash, password)
+                logger.info(f"[DEBUG] Argon2 verification SUCCESS")
                 return True
-            except VerifyMismatchError:
+            except VerifyMismatchError as e:
+                logger.info(f"[DEBUG] Argon2 VerifyMismatchError: {e}")
                 return False
-            except Exception:
+            except Exception as e:
+                logger.info(f"[DEBUG] Argon2 other exception: {type(e).__name__}: {e}")
                 return False
         else:
+            logger.info(f"[DEBUG] Argon2 not available, returning False")
             return False
     
     async def create_user(
@@ -177,18 +193,28 @@ class UserManagementService:
         Returns:
             Optional[Dict]: 认证成功返回用户信息和令牌
         """
+        logger.info(f"[AUTH] 开始认证: email={email}")
+        
         async with db_manager.get_session_factory()() as session:
             user = await self.user_repo.get_by_email(session, email)
             
             if not user:
+                logger.warning(f"[AUTH] 认证失败: 用户不存在, email={email}")
                 return None
             
+            logger.info(f"[AUTH] 找到用户: user_id={user.user_id}, user_name={user.user_name}, role={user.role_level}, is_active={user.is_active}")
+            
             if not user.is_active:
+                logger.warning(f"[AUTH] 认证失败: 用户已停用, user_id={user.user_id}")
                 raise ValueError("User account is deactivated")
             
             # 验证密码 (支持Argon2id和旧PBKDF2格式)
+            logger.info(f"[AUTH] 开始验证密码, user_id={user.user_id}")
             if not self._verify_password(password, user.password_hash):
+                logger.warning(f"[AUTH] 认证失败: 密码错误, user_id={user.user_id}, email={email}")
                 return None
+            
+            logger.info(f"[AUTH] 密码验证成功, user_id={user.user_id}")
             
             # 更新最后登录时间
             user.last_login_time = datetime.now()
@@ -199,6 +225,8 @@ class UserManagementService:
                 user_id=user.user_id,
                 user_role=user.role_level.value
             )
+            
+            logger.info(f"[AUTH] 认证成功: user_id={user.user_id}, role={user.role_level.value}")
             
             return {
                 "user": user,
