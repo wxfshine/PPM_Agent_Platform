@@ -42,6 +42,10 @@ from app.persistence.models.extension_model import (
     TaskImportance,
     CompletionSystem,
     TaskInstanceStatus,
+    # 企业邮箱配置模型
+    ProjectEmailConfigModel,
+    EmailRawMessageModel,
+    EmailSyncStatus,
 )
 
 from app.persistence.models.user_model import (
@@ -115,6 +119,10 @@ __all__ = [
     "TaskImportance",
     "CompletionSystem",
     "TaskInstanceStatus",
+    # 企业邮箱配置模型
+    "ProjectEmailConfigModel",
+    "EmailRawMessageModel",
+    "EmailSyncStatus",
 
     # 用户权限模型
     "UserModel",

@@ -8,6 +8,7 @@ from app.presentation.api.v1.iteration import router as iteration_router
 from app.presentation.api.v1.task import router as task_router
 from app.presentation.api.v1.board import router as board_router
 from app.presentation.api.v1.project_config import router as project_config_router
+from app.presentation.api.v1.email_config import router as email_config_router
 
 __all__ = [
     "swimlane_router",
@@ -17,4 +18,5 @@ __all__ = [
     "task_router",
     "board_router",
     "project_config_router",
+    "email_config_router",
 ]

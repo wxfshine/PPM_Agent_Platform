@@ -35,7 +35,7 @@
       
       <el-table-column prop="task_owner_role" label="负责人角色" width="120">
         <template #default="{ row }">
-          <el-tag>{{ row.task_owner_role }}</el-tag>
+          <el-tag>{{ getRoleText(row.task_owner_role) }}</el-tag>
         </template>
       </el-table-column>
       
@@ -55,11 +55,16 @@
         </template>
       </el-table-column>
       
-      <el-table-column prop="completion_system" label="采集系统" width="120">
+      <el-table-column prop="completion_system" label="采集系统" width="130">
         <template #default="{ row }">
           <el-tag type="info">{{ getSystemText(row.completion_system) }}</el-tag>
+          <span v-if="row.completion_system === 'email_imap'" class="email-badge">
+            {{ row.email_use_default ? '默认' : '自定义' }}
+          </span>
         </template>
       </el-table-column>
+      
+      <el-table-column prop="email_filter_keywords" label="邮件过滤关键词" min-width="150" />
       
       <el-table-column prop="completion_status_requirement" label="完成状态要求" min-width="150" />
       
@@ -102,7 +107,13 @@
         </el-form-item>
         
         <el-form-item label="负责人角色" prop="task_owner_role">
-          <el-input v-model="form.task_owner_role" placeholder="如: pm, developer, tester" />
+          <el-select v-model="form.task_owner_role" style="width: 100%">
+            <el-option label="项目经理 (PM)" value="pm" />
+            <el-option label="开发者" value="developer" />
+            <el-option label="测试者" value="tester" />
+            <el-option label="审核者" value="reviewer" />
+            <el-option label="发布者" value="publisher" />
+          </el-select>
         </el-form-item>
         
         <el-form-item label="重要性" prop="importance">
@@ -119,14 +130,45 @@
         </el-form-item>
         
         <el-form-item label="采集系统" prop="completion_system">
-          <el-select v-model="form.completion_system" style="width: 100%">
+          <el-select v-model="form.completion_system" style="width: 100%" @change="handleSystemChange">
             <el-option label="TFS" value="tfs" />
-            <el-option label="Outlook" value="outlook" />
+            <el-option label="企业邮箱 (IMAP)" value="email_imap" />
             <el-option label="阿里云UC" value="aliyun_uc" />
             <el-option label="开发环境" value="dev_env" />
             <el-option label="手工测试" value="manual_test" />
             <el-option label="自动化测试" value="auto_test" />
             <el-option label="其他" value="other" />
+          </el-select>
+        </el-form-item>
+        
+        <!-- 企业邮箱配置 -->
+        <el-divider v-if="form.completion_system === 'email_imap'" content-position="left">企业邮箱配置</el-divider>
+        
+        <el-form-item v-if="form.completion_system === 'email_imap'" label="使用默认邮箱">
+          <el-switch v-model="form.email_use_default" @change="handleEmailUseDefaultChange" />
+        </el-form-item>
+        
+        <el-form-item v-if="form.completion_system === 'email_imap' && !form.email_use_default" label="自定义邮箱">
+          <el-select v-model="form.email_config_id" style="width: 100%" placeholder="选择邮箱配置">
+            <el-option 
+              v-for="emailConfig in emailConfigs" 
+              :key="emailConfig.config_id" 
+              :label="emailConfig.email_address" 
+              :value="emailConfig.config_id" 
+            />
+          </el-select>
+        </el-form-item>
+        
+        <el-form-item v-if="form.completion_system === 'email_imap'" label="邮件过滤关键词">
+          <el-input v-model="form.email_filter_keywords" placeholder="多个关键词用逗号分隔，如: 用例,方案,初稿" />
+        </el-form-item>
+        
+        <el-form-item v-if="form.completion_system === 'email_imap'" label="邮件文件夹">
+          <el-select v-model="form.email_folder" style="width: 100%">
+            <el-option label="收件箱" value="INBOX" />
+            <el-option label="已发送" value="Sent" />
+            <el-option label="草稿箱" value="Drafts" />
+            <el-option label="已删除" value="Trash" />
           </el-select>
         </el-form-item>
         
@@ -156,6 +198,7 @@ const props = defineProps({
 
 const configs = ref([])
 const templates = ref([])
+const emailConfigs = ref([])
 const loading = ref(false)
 const dialogVisible = ref(false)
 const isEdit = ref(false)
@@ -171,7 +214,11 @@ const form = ref({
   importance: 'medium',
   is_required: true,
   completion_system: 'tfs',
-  completion_status_requirement: ''
+  completion_status_requirement: '',
+  email_use_default: true,
+  email_config_id: '',
+  email_filter_keywords: '',
+  email_folder: 'INBOX'
 })
 
 const rules = {
@@ -179,7 +226,7 @@ const rules = {
   template_id: [{ required: true, message: '请选择模板', trigger: 'change' }],
   node_id: [{ required: true, message: '请输入节点ID', trigger: 'blur' }],
   task_name: [{ required: true, message: '请输入任务名称', trigger: 'blur' }],
-  task_owner_role: [{ required: true, message: '请输入负责人角色', trigger: 'blur' }]
+  task_owner_role: [{ required: true, message: '请选择负责人角色', trigger: 'change' }]
 }
 
 // 加载任务配置
@@ -209,6 +256,24 @@ const loadTemplates = async () => {
   }
 }
 
+// 加载邮箱配置列表
+const loadEmailConfigs = async () => {
+  try {
+    const response = await axios.get(`/api/v1/projects/${props.projectId}/email-configs`)
+    if (response.data.success) {
+      emailConfigs.value = response.data.data.items || []
+    }
+  } catch (error) {
+    emailConfigs.value = []
+  }
+}
+
+// 获取角色文本
+const getRoleText = (role) => {
+  const textMap = { pm: '项目经理', developer: '开发者', tester: '测试者', reviewer: '审核者', publisher: '发布者' }
+  return textMap[role] || role
+}
+
 // 获取重要性类型
 const getImportanceType = (importance) => {
   const typeMap = {
@@ -235,7 +300,7 @@ const getImportanceText = (importance) => {
 const getSystemText = (system) => {
   const textMap = {
     'tfs': 'TFS',
-    'outlook': 'Outlook',
+    'email_imap': '企业邮箱',
     'aliyun_uc': '阿里云UC',
     'dev_env': '开发环境',
     'manual_test': '手工测试',
@@ -243,6 +308,23 @@ const getSystemText = (system) => {
     'other': '其他'
   }
   return textMap[system] || system
+}
+
+// 采集系统变更处理
+const handleSystemChange = () => {
+  if (form.value.completion_system !== 'email_imap') {
+    form.value.email_use_default = true
+    form.value.email_config_id = ''
+    form.value.email_filter_keywords = ''
+    form.value.email_folder = 'INBOX'
+  }
+}
+
+// 使用默认邮箱变更处理
+const handleEmailUseDefaultChange = () => {
+  if (form.value.email_use_default) {
+    form.value.email_config_id = ''
+  }
 }
 
 // 显示创建对话框
@@ -257,7 +339,11 @@ const showCreateDialog = () => {
     importance: 'medium',
     is_required: true,
     completion_system: 'tfs',
-    completion_status_requirement: ''
+    completion_status_requirement: '',
+    email_use_default: true,
+    email_config_id: '',
+    email_filter_keywords: '',
+    email_folder: 'INBOX'
   }
   dialogVisible.value = true
 }
@@ -265,7 +351,13 @@ const showCreateDialog = () => {
 // 编辑
 const handleEdit = (row) => {
   isEdit.value = true
-  form.value = { ...row }
+  form.value = {
+    ...row,
+    email_use_default: row.email_use_default !== false,
+    email_config_id: row.email_config_id || '',
+    email_filter_keywords: row.email_filter_keywords || '',
+    email_folder: row.email_folder || 'INBOX'
+  }
   dialogVisible.value = true
 }
 
@@ -292,42 +384,43 @@ const handleDelete = async (row) => {
 
 // 提交表单
 const handleSubmit = async () => {
-  await formRef.value.validate(async (valid) => {
-    if (valid) {
-      submitting.value = true
-      try {
-        let response
-        if (isEdit.value) {
-          response = await axios.patch(
-            `/api/v1/project-config/${props.projectId}/node-task-configs/${form.value.config_id}`,
-            form.value
-          )
-        } else {
-          response = await axios.post(
-            `/api/v1/project-config/${props.projectId}/node-task-configs`,
-            form.value
-          )
-        }
-        
-        if (response.data.success) {
-          ElMessage.success(isEdit.value ? '更新成功' : '创建成功')
-          dialogVisible.value = false
-          await loadConfigs()
-        } else {
-          ElMessage.error(response.data.message)
-        }
-      } catch (error) {
-        ElMessage.error(error.response?.data?.message || '操作失败')
-      } finally {
-        submitting.value = false
-      }
+  if (formRef.value) {
+    await formRef.value.validate().catch(() => {})
+  }
+  
+  submitting.value = true
+  try {
+    let response
+    if (isEdit.value) {
+      response = await axios.patch(
+        `/api/v1/project-config/${props.projectId}/node-task-configs/${form.value.config_id}`,
+        form.value
+      )
+    } else {
+      response = await axios.post(
+        `/api/v1/project-config/${props.projectId}/node-task-configs`,
+        form.value
+      )
     }
-  })
+    
+    if (response.data.success) {
+      ElMessage.success(isEdit.value ? '更新成功' : '创建成功')
+      dialogVisible.value = false
+      await loadConfigs()
+    } else {
+      ElMessage.error(response.data.message)
+    }
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '操作失败')
+  } finally {
+    submitting.value = false
+  }
 }
 
 onMounted(() => {
   loadConfigs()
   loadTemplates()
+  loadEmailConfigs()
 })
 </script>
 
@@ -339,5 +432,14 @@ onMounted(() => {
 
 .toolbar {
   margin-bottom: 20px;
+}
+
+.email-badge {
+  font-size: 10px;
+  color: #0891b2;
+  background-color: #ecfeff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-left: 6px;
 }
 </style>

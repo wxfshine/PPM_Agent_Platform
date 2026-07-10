@@ -39,7 +39,8 @@ from app.presentation.api.v1 import (
     iteration_router,
     task_router,
     board_router,
-    project_config_router
+    project_config_router,
+    email_config_router
 )
 
 
@@ -51,26 +52,25 @@ async def lifespan(app: FastAPI):
     logger.info(f"Database: {settings.database.db_host}:{settings.database.db_port}/{settings.database.db_name}")
     logger.info(f"Log level: {settings.log.log_level}")
     
-    # 初始化数据库（将在Task 2.7中实现）
-    # from app.persistence.db_connect import init_db
-    # await init_db()
-    
-    # 启动定时任务（将在Task 13中实现）
-    # from scripts.task_scheduler import start_scheduler
-    # start_scheduler()
+    # 启动邮箱同步调度器
+    from app.data_processing.email_collector.sync_scheduler import start_email_sync_scheduler
+    try:
+        await start_email_sync_scheduler()
+        logger.info("Email sync scheduler started")
+    except Exception as e:
+        logger.warning(f"Failed to start email sync scheduler: {str(e)}")
     
     yield
     
     # 关闭时执行
     logger.info("PPM Agent Platform is shutting down...")
     
-    # 关闭定时任务
-    # from scripts.task_scheduler import shutdown_scheduler
-    # shutdown_scheduler()
-    
-    # 关闭数据库连接
-    # from app.persistence.db_connect import close_db
-    # await close_db()
+    # 关闭邮箱同步调度器
+    from app.data_processing.email_collector.sync_scheduler import stop_email_sync_scheduler
+    try:
+        await stop_email_sync_scheduler()
+    except Exception as e:
+        logger.warning(f"Failed to stop email sync scheduler: {str(e)}")
 
 
 # 创建FastAPI应用实例
@@ -148,6 +148,7 @@ app.include_router(swimlane_router, prefix="/api/v1")
 app.include_router(task_router, prefix="/api/v1")
 app.include_router(board_router, prefix="/api/v1")
 app.include_router(project_config_router, prefix="/api/v1")
+app.include_router(email_config_router, prefix="/api/v1")
 
 
 # 健康检查接口

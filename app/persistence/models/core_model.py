@@ -18,7 +18,11 @@ if TYPE_CHECKING:
         TaskProgressModel,
         RiskRecordModel,
         ApprovalRecordModel,
-        TFSSyncLogModel
+        TFSSyncLogModel,
+        NodeTaskConfigModel,
+        TaskInstanceModel,
+        ProjectEmailConfigModel,
+        EmailRawMessageModel
     )
 
 
@@ -224,6 +228,20 @@ class ProjectModel(BaseModel):
     # 新增关系：任务实例
     task_instances: Mapped[List["TaskInstanceModel"]] = relationship(
         "TaskInstanceModel",
+        back_populates="project",
+        cascade="all, delete-orphan"
+    )
+    
+    # 新增关系：项目邮箱配置
+    email_configs: Mapped[List["ProjectEmailConfigModel"]] = relationship(
+        "ProjectEmailConfigModel",
+        back_populates="project",
+        cascade="all, delete-orphan"
+    )
+    
+    # 新增关系：邮件原始数据
+    email_messages: Mapped[List["EmailRawMessageModel"]] = relationship(
+        "EmailRawMessageModel",
         back_populates="project",
         cascade="all, delete-orphan"
     )

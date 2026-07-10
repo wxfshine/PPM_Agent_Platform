@@ -7,7 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from typing import Optional, List
 from datetime import datetime
 
-from app.persistence.models.base_model import BaseModel
+from app.persistence.models.base_model import BaseModel, Base
 from app.persistence.models.core_model import (
     RiskLevel,
     RiskStatus,
@@ -217,6 +217,7 @@ class CompletionSystem(str, enum.Enum):
     """任务完成系统"""
     TFS = "tfs"
     OUTLOOK = "outlook"
+    EMAIL_IMAP = "email_imap"  # 企业邮箱（IMAP）
     ALIYUN_UC = "aliyun_uc"
     DEV_ENV = "dev_env"
     MANUAL_TEST = "manual_test"
@@ -301,6 +302,17 @@ class NodeTaskConfigModel(BaseModel):
     check_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="任务检查内容（预留）")
     completion_status_requirement: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, comment="任务完成状态要求")
 
+    # 企业邮箱配置（当 completion_system 为 EMAIL_IMAP 时使用）
+    email_use_default: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否使用项目默认邮箱")
+    email_config_id: Mapped[Optional[str]] = mapped_column(
+        String(50),
+        ForeignKey("project_email_config.config_id"),
+        nullable=True,
+        comment="自定义邮箱配置ID"
+    )
+    email_filter_keywords: Mapped[Optional[str]] = mapped_column(String(500), nullable=True, comment="邮件过滤关键词（逗号分隔）")
+    email_folder: Mapped[Optional[str]] = mapped_column(String(100), default="INBOX", comment="读取的邮件文件夹")
+
     task_order: Mapped[int] = mapped_column(Integer, default=0, comment="任务顺序")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否启用")
 
@@ -313,6 +325,7 @@ class NodeTaskConfigModel(BaseModel):
     project: Mapped["ProjectModel"] = relationship("ProjectModel", back_populates="node_task_configs")
     template: Mapped["SwimlaneTemplateModel"] = relationship("SwimlaneTemplateModel", back_populates="task_configs")
     node: Mapped["SwimlaneNodeModel"] = relationship("SwimlaneNodeModel", back_populates="task_configs")
+    email_config: Mapped[Optional["ProjectEmailConfigModel"]] = relationship("ProjectEmailConfigModel")
 
     def __repr__(self) -> str:
         return f"<NodeTaskConfigModel(config_id='{self.config_id}', node_id='{self.node_id}', task_name='{self.task_name}')>"
@@ -420,5 +433,203 @@ class TaskInstanceModel(BaseModel):
 
     def __repr__(self) -> str:
         return f"<TaskInstanceModel(instance_id='{self.instance_id}', status='{self.status}')>"
+
+
+# ============================================================
+# 企业邮箱配置相关模型
+# ============================================================
+
+class EmailSyncStatus(str, enum.Enum):
+    """邮箱同步状态枚举"""
+    IDLE = "idle"           # 空闲（未开始同步）
+    SYNCING = "syncing"     # 正在同步
+    SUCCESS = "success"     # 同步成功
+    FAILED = "failed"       # 同步失败
+    DISABLED = "disabled"   # 已禁用
+
+
+# SQLAlchemy 枚举类型定义
+EmailSyncStatusEnum = SQLEnum(EmailSyncStatus, name="email_sync_status", create_constraint=True, native_enum=True, values_callable=lambda x: [e.value for e in x])
+
+
+class ProjectEmailConfigModel(Base):
+    """
+    项目邮箱配置模型
+    
+    支持企业自建邮箱（IMAP协议），用于自动采集项目进度信息
+    
+    属性:
+        config_id: 配置ID
+        project_id: 项目ID
+        email_address: 邮箱地址
+        email_password: 加密后的密码
+        imap_server: IMAP服务器地址
+        imap_port: IMAP端口
+        use_ssl: 是否使用SSL
+        is_default: 是否为项目默认邮箱
+        is_active: 是否启用
+        is_auto_sync: 是否开启自动同步
+        sync_interval_minutes: 同步间隔（分钟）
+        last_sync_status: 最后同步状态
+        last_sync_time: 最后同步时间
+        last_sync_error: 最后同步错误信息
+        sync_folders: 同步的邮件文件夹列表（JSON）
+    """
+    
+    __tablename__ = "project_email_config"
+    
+    config_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="配置ID")
+    
+    # 关联项目
+    project_id: Mapped[str] = mapped_column(
+        String(50),
+        ForeignKey("project.project_id"),
+        nullable=False,
+        index=True,
+        comment="项目ID"
+    )
+    
+    # 邮箱基本信息
+    email_address: Mapped[str] = mapped_column(String(200), nullable=False, comment="邮箱地址")
+    email_password: Mapped[str] = mapped_column(Text, nullable=False, comment="加密后的密码")
+    
+    # IMAP配置（可选，用户可只使用EWS）
+    imap_server: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, comment="IMAP服务器地址（可选）")
+    imap_port: Mapped[int] = mapped_column(Integer, default=993, comment="IMAP端口")
+    use_ssl: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否使用SSL")
+    imap_enabled: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否启用IMAP协议")
+
+    # EWS配置（可选，用户可只使用IMAP）
+    ews_server: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, comment="EWS服务器地址（可选）")
+    ews_enabled: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否启用EWS协议")
+
+    # 默认邮箱标识
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否为项目默认邮箱")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否启用")
+    
+    # 自动同步配置
+    is_auto_sync: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否开启自动同步")
+    sync_interval_minutes: Mapped[int] = mapped_column(Integer, default=5, comment="同步间隔（分钟）")
+    
+    # 同步状态
+    last_sync_status: Mapped[EmailSyncStatus] = mapped_column(
+        EmailSyncStatusEnum,
+        default=EmailSyncStatus.IDLE,
+        comment="最后同步状态"
+    )
+    last_sync_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="最后同步时间")
+    last_sync_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="最后同步错误信息")
+    
+    # 同步文件夹配置（JSON格式，如 ["INBOX", "Sent"]）
+    sync_folders: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="同步的邮件文件夹列表（JSON）")
+    
+    # 审计字段
+    created_by: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, comment="创建人")
+    updated_by: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, comment="更新人")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, comment="创建时间")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now, comment="更新时间")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否删除（软删除）")
+    
+    # 索引
+    __table_args__ = (
+        {'mysql_charset': 'utf8mb4', 'mysql_collate': 'utf8mb4_unicode_ci'},
+    )
+    
+    # 关系
+    project: Mapped["ProjectModel"] = relationship("ProjectModel", back_populates="email_configs")
+    
+    def __repr__(self) -> str:
+        return f"<ProjectEmailConfigModel(config_id='{self.config_id}', email='{self.email_address}', is_default={self.is_default})>"
+
+
+class EmailRawMessageModel(Base):
+    """
+    邮件原始数据模型
+    
+    存储从邮箱采集的原始邮件信息，用于后续解析和回溯
+    
+    属性:
+        message_id: 邮件唯一标识（来自邮件系统）
+        config_id: 邮箱配置ID
+        project_id: 项目ID
+        subject: 邮件主题
+        sender: 发件人
+        recipients: 收件人列表
+        sent_time: 发送时间
+        received_time: 接收时间
+        folder: 邮件文件夹
+        body_text: 纯文本正文
+        body_html: HTML正文
+        attachments: 附件元数据（JSON）
+        raw_headers: 原始邮件头（JSON）
+        is_processed: 是否已解析处理
+        processed_at: 解析处理时间
+    """
+    
+    __tablename__ = "email_raw_message"
+    
+    # 邮件唯一标识（来自IMAP系统的Message-ID）
+    message_id: Mapped[str] = mapped_column(String(200), unique=True, nullable=False, primary_key=True, comment="邮件唯一标识")
+    
+    # 关联邮箱配置和项目
+    config_id: Mapped[str] = mapped_column(
+        String(50),
+        ForeignKey("project_email_config.config_id"),
+        nullable=False,
+        index=True,
+        comment="邮箱配置ID"
+    )
+    project_id: Mapped[str] = mapped_column(
+        String(50),
+        ForeignKey("project.project_id"),
+        nullable=False,
+        index=True,
+        comment="项目ID"
+    )
+    
+    # 邮件基本信息
+    subject: Mapped[Optional[str]] = mapped_column(String(500), nullable=True, comment="邮件主题")
+    sender: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, comment="发件人")
+    recipients: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="收件人列表（JSON）")
+    
+    # 时间信息
+    sent_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="发送时间")
+    received_time: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="接收时间")
+    
+    # 邮件位置
+    folder: Mapped[Optional[str]] = mapped_column(String(100), default="INBOX", comment="邮件文件夹")
+    
+    # 邮件内容
+    body_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="纯文本正文")
+    body_html: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="HTML正文")
+    
+    # 附件元数据（JSON格式，存储文件名、大小、类型等）
+    attachments: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="附件元数据（JSON）")
+    
+    # 原始邮件头（用于调试和高级解析）
+    raw_headers: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="原始邮件头（JSON）")
+    
+    # 解析状态
+    is_processed: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否已解析处理")
+    processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="解析处理时间")
+    
+    # 审计字段
+    created_by: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, comment="创建人")
+    updated_by: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, comment="更新人")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, comment="创建时间")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, onupdate=datetime.now, comment="更新时间")
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, comment="是否删除（软删除）")
+    
+    # 索引
+    __table_args__ = (
+        {'mysql_charset': 'utf8mb4', 'mysql_collate': 'utf8mb4_unicode_ci'},
+    )
+    
+    # 关系
+    email_config: Mapped["ProjectEmailConfigModel"] = relationship("ProjectEmailConfigModel")
+    project: Mapped["ProjectModel"] = relationship("ProjectModel", back_populates="email_messages")
+    
+    def __repr__(self) -> str:
+        return f"<EmailRawMessageModel(message_id='{self.message_id}', subject='{self.subject}')>"
 
 
