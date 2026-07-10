@@ -118,15 +118,36 @@ async def get_template(
 ):
     """获取泳道图模板详情"""
     template = await swimlane_service.get_template_with_structure(template_id)
-    
+
     if not template:
         return BaseResponse(
             success=False,
             code="NOT_FOUND",
             message=f"Template {template_id} not found"
         )
-    
+
     return BaseResponse(data=template)
+
+
+@router.get("/templates/project/{project_id}", response_model=PaginatedResponse)
+async def get_templates_by_project(
+    project_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """根据项目ID获取泳道图模板列表"""
+    from app.persistence.db_connect import db_manager
+    from app.persistence.repositories.swimlane_repo import SwimlaneTemplateRepository
+
+    async with db_manager.get_session_factory()() as session:
+        repo = SwimlaneTemplateRepository()
+        templates = await repo.get_by_project_id(session, project_id)
+
+        return PaginatedResponse(
+            data=[SwimlaneTemplateResponse.model_validate(t) for t in templates],
+            total=len(templates),
+            page=1,
+            page_size=len(templates)
+        )
 
 
 @router.post("/templates", response_model=BaseResponse)

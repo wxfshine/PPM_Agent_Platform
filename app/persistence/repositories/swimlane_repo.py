@@ -203,6 +203,26 @@ class SwimlaneTemplateRepository(BaseRepository[SwimlaneTemplateModel]):
             logger.error(f"Failed to get template with full details {template_id}: {str(e)}")
             raise
     
+    async def get_by_project_id(
+        self,
+        session: AsyncSession,
+        project_id: str
+    ) -> List[SwimlaneTemplateModel]:
+        """根据项目ID获取模板列表"""
+        try:
+            result = await session.execute(
+                select(self.model)
+                .where(
+                    self.model.project_id == project_id,
+                    self.model.is_deleted == False
+                )
+                .order_by(self.model.created_at.desc())
+            )
+            return result.scalars().all()
+        except Exception as e:
+            logger.error(f"Failed to get templates by project_id {project_id}: {str(e)}")
+            raise
+
     async def get_all_with_pagination(
         self,
         session: AsyncSession,

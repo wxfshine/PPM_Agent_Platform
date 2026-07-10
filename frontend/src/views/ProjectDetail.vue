@@ -56,9 +56,57 @@
         <el-descriptions-item label="创建时间">{{ formatDate(project?.created_at) }}</el-descriptions-item>
         <el-descriptions-item label="更新时间">{{ formatDate(project?.updated_at) }}</el-descriptions-item>
         <el-descriptions-item label="描述" :span="3">
-          {{ project?.description || '暂无描述' }}
+          {{ project?.project_desc || project?.description || '暂无描述' }}
         </el-descriptions-item>
       </el-descriptions>
+
+      <!-- 邮箱配置信息 -->
+      <div v-if="hasEmailConfig" class="email-info-section" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee;">
+        <div style="font-weight: 500; margin-bottom: 12px;">邮箱配置</div>
+        <el-descriptions :column="3" border size="small">
+          <el-descriptions-item label="邮箱地址">{{ emailConfigForm.email_address }}</el-descriptions-item>
+          <el-descriptions-item label="协议类型">
+            <el-tag v-if="emailConfigForm.ews_enabled" size="small" type="success" style="margin-right: 4px;">EWS</el-tag>
+            <el-tag v-if="emailConfigForm.imap_enabled" size="small" type="warning">IMAP</el-tag>
+            <span v-if="!emailConfigForm.ews_enabled && !emailConfigForm.imap_enabled" style="color: #909399;">未配置</span>
+          </el-descriptions-item>
+          <el-descriptions-item label="自动同步">
+            <el-tag :type="emailConfigForm.is_auto_sync ? 'success' : 'info'" size="small">
+              {{ emailConfigForm.is_auto_sync ? `每${emailConfigForm.sync_interval_minutes}分钟` : '未开启' }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="同步状态">
+            <el-tag :type="getSyncStatusType(emailConfigForm.sync_status)" size="small">
+              {{ getSyncStatusText(emailConfigForm.sync_status) }}
+            </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item label="最后同步">{{ formatDate(emailConfigForm.last_sync_time) }}</el-descriptions-item>
+          <el-descriptions-item label="邮件服务器">
+            {{ emailConfigForm.ews_enabled ? (emailConfigForm.ews_server || 'N/A') : (emailConfigForm.imap_server || 'N/A') }}
+          </el-descriptions-item>
+        </el-descriptions>
+      </div>
+
+      <!-- 泳道图选择器 -->
+      <div class="swimlane-selector" style="margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee;">
+        <span class="label" style="font-weight: 500; margin-right: 12px;">当前泳道图：</span>
+        <el-select v-model="selectedTemplateId" placeholder="选择泳道图" style="width: 300px;" @change="handleTemplateChange">
+          <el-option
+            v-for="tpl in swimlaneTemplates"
+            :key="tpl.template_id"
+            :label="tpl.template_name?.zh_CN || tpl.template_id"
+            :value="tpl.template_id"
+          >
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span>{{ tpl.template_name?.zh_CN || tpl.template_id }}</span>
+              <el-tag size="small" type="info">{{ getScheduleTypeShort(tpl.schedule_type) }}</el-tag>
+            </div>
+          </el-option>
+        </el-select>
+        <el-button v-if="canManage" type="primary" size="small" :icon="Plus" @click="goToCreateTemplate" style="margin-left: 12px;">
+          新建泳道图
+        </el-button>
+      </div>
     </el-card>
 
     <!-- 功能标签页 -->
@@ -74,10 +122,19 @@
           />
         </el-tab-pane>
 
+        <!-- 项目实际进度 -->
+        <el-tab-pane label="项目实际进度" name="progress">
+          <project-progress
+            :project-id="projectId"
+            :template-id="templateId"
+            :can-edit="canManage"
+          />
+        </el-tab-pane>
+
         <!-- 迭代计划配置 -->
         <el-tab-pane label="迭代计划配置" name="iteration">
-          <iteration-schedule 
-            :project-id="projectId" 
+          <iteration-schedule
+            :project-id="projectId"
             :can-edit="canManage"
             @refresh="loadProject"
           />
@@ -218,10 +275,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Edit } from '@element-plus/icons-vue'
+import { ArrowLeft, Edit, Plus } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import axios from 'axios'
 import IterationSchedule from '../components/IterationSchedule.vue'
@@ -229,6 +286,7 @@ import SwimlaneTemplate from '../components/SwimlaneTemplate.vue'
 import NodeTaskConfig from '../components/NodeTaskConfig.vue'
 import ProjectMembers from '../components/ProjectMembers.vue'
 import SwimlaneVisualization from '../components/SwimlaneVisualization.vue'
+import ProjectProgress from '../components/ProjectProgress.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -238,6 +296,11 @@ const projectId = computed(() => route.params.id)
 const project = ref(null)
 const loading = ref(false)
 const activeTab = ref('visualization')
+
+// 泳道图模板列表
+const swimlaneTemplates = ref([])
+const selectedTemplateId = ref('')
+const currentTemplate = ref(null)
 
 // 编辑相关
 const editDialogVisible = ref(false)
@@ -285,10 +348,8 @@ const emailConfigForm = ref({
   last_sync_error: null
 })
 
-// 模板ID（默认使用项目第一个模板）
-const templateId = computed(() => {
-  return `${projectId.value}_template_01`
-})
+// 当前选中的模板ID（供子组件使用）
+const templateId = computed(() => selectedTemplateId.value)
 
 // 权限控制
 const canManage = computed(() => {
@@ -297,13 +358,65 @@ const canManage = computed(() => {
   return false
 })
 
+// 是否已配置邮箱
+const hasEmailConfig = computed(() => {
+  return !!emailConfigForm.value.email_address
+})
+
+// 加载泳道图模板列表
+const loadSwimlaneTemplates = async () => {
+  try {
+    const response = await axios.get(`/api/v1/swimlane/templates/project/${projectId.value}`)
+    if (response.data.success) {
+      let templates = response.data.data || []
+      // template_name 可能是 JSON 字符串，需要解析
+      templates = templates.map(t => {
+        if (typeof t.template_name === 'string') {
+          try {
+            t.template_name = JSON.parse(t.template_name)
+          } catch (e) {
+            // 解析失败保持原样
+          }
+        }
+        return t
+      })
+      swimlaneTemplates.value = templates
+      // 默认选中第一个
+      if (swimlaneTemplates.value.length > 0 && !selectedTemplateId.value) {
+        selectedTemplateId.value = swimlaneTemplates.value[0].template_id
+        currentTemplate.value = swimlaneTemplates.value[0]
+      }
+    }
+  } catch (error) {
+    console.error('加载泳道图模板失败:', error)
+  }
+}
+
+// 泳道图模板切换
+const handleTemplateChange = (templateId) => {
+  currentTemplate.value = swimlaneTemplates.value.find(t => t.template_id === templateId) || null
+  console.log('[ProjectDetail] Template changed to:', templateId, 'selectedTemplateId:', selectedTemplateId.value)
+}
+
+// 跳转创建泳道图
+const goToCreateTemplate = () => {
+  activeTab.value = 'swimlane'
+}
+
+// 迭代类型简短显示
+const getScheduleTypeShort = (type) => {
+  const map = { monthly: '月度', weekly: '周度', yearly: '年度', custom: '自定义' }
+  return map[type] || 'N/A'
+}
+
 // 加载项目详情
 const loadProject = async () => {
   loading.value = true
   try {
     const response = await axios.get(`/api/v1/projects/${projectId.value}`)
     if (response.data.success) {
-      project.value = response.data.data
+      // API 返回嵌套结构 {project: {...}, iterations: [...], ...}
+      project.value = response.data.data.project || response.data.data
     } else {
       ElMessage.error(response.data.message)
     }
@@ -610,6 +723,8 @@ const handleConfigUpdated = () => {
 
 onMounted(() => {
   loadProject()
+  loadSwimlaneTemplates()
+  loadEmailConfig()
 })
 </script>
 

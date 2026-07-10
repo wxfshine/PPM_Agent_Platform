@@ -354,6 +354,13 @@ class EmailCollectorService:
     async def _sync_messages(self, session, config, messages, result, parse_func, protocol):
         """存储邮件到数据库"""
         from sqlalchemy import select
+        from app.core_business.services.iteration_instance_service import iteration_instance_service
+        from app.persistence.repositories.swimlane_repo import SwimlaneTemplateRepository
+
+        # 获取项目下的所有模板，用于关联迭代实例
+        template_repo = SwimlaneTemplateRepository()
+        templates = await template_repo.get_by_project_id(session, config.project_id)
+        templates = [t for t in templates if t.schedule_type and t.schedule_type != "custom"]
 
         for msg in messages:
             try:
@@ -379,15 +386,30 @@ class EmailCollectorService:
                 else:
                     email_data = await self._parse_imap_email(msg)
 
+                received_time = email_data.get('received_time') or datetime.now()
+
+                # 根据 received_time 查找所属迭代实例（关联第一个匹配的模板）
+                iteration_instance_id = None
+                for template in templates:
+                    instance = await iteration_instance_service.find_instance_by_email_time(
+                        config.project_id, template.template_id, received_time
+                    )
+                    if instance:
+                        iteration_instance_id = instance.instance_id
+                        break
+
                 email_record = EmailRawMessageModel(
                     message_id=message_id_header,
                     config_id=config.config_id,
                     project_id=config.project_id,
+                    iteration_instance_id=iteration_instance_id,
+                    source_type="email",
+                    collected_at=datetime.now(),
                     subject=email_data.get('subject'),
                     sender=email_data.get('sender'),
                     recipients=json.dumps(email_data.get('recipients', [])),
                     sent_time=email_data.get('date'),
-                    received_time=email_data.get('received_time') or datetime.now(),
+                    received_time=received_time,
                     folder='INBOX',
                     body_text=email_data.get('body_text'),
                     body_html=email_data.get('body_html'),

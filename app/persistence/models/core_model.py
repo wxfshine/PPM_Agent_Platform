@@ -529,11 +529,6 @@ class MonthlyIterationModel(BaseModel):
         back_populates="iteration",
         cascade="all, delete-orphan"
     )
-    node_instances: Mapped[List["SwimlaneNodeInstanceModel"]] = relationship(
-        "SwimlaneNodeInstanceModel",
-        back_populates="iteration",
-        cascade="all, delete-orphan"
-    )
     tasks: Mapped[List["TaskModel"]] = relationship(
         "TaskModel",
         back_populates="iteration",

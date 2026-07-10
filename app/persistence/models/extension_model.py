@@ -43,6 +43,81 @@ ExtensionTaskStatusEnum = SQLEnum(ExtensionTaskStatus, name="extension_task_stat
 ScheduleTypeEnum = SQLEnum(ScheduleType, name="schedule_type", create_constraint=True, native_enum=True)
 
 
+class IterationInstanceModel(BaseModel):
+    """
+    迭代实例模型
+    
+    属性:
+        instance_id: 迭代实例ID
+        project_id: 项目ID
+        template_id: 泳道图模板ID
+        schedule_type: 迭代类型
+        period_label: 显示标签
+        start_date: 开始日期
+        end_date: 结束日期
+        status: 状态
+        is_auto_generated: 是否自动生成
+    """
+    
+    __tablename__ = "iteration_instance"
+    
+    # 业务主键
+    instance_id: Mapped[str] = mapped_column(
+        String(50), 
+        unique=True, 
+        nullable=False, 
+        comment="迭代实例ID"
+    )
+    
+    # 关联信息
+    project_id: Mapped[str] = mapped_column(
+        String(50),
+        ForeignKey("project.project_id"),
+        nullable=False,
+        index=True,
+        comment="项目ID"
+    )
+    template_id: Mapped[str] = mapped_column(
+        String(50),
+        ForeignKey("swimlane_template.template_id"),
+        nullable=False,
+        index=True,
+        comment="泳道图模板ID"
+    )
+    
+    # 迭代信息
+    schedule_type: Mapped[str] = mapped_column(
+        String(20), 
+        default="monthly", 
+        index=True,
+        comment="迭代类型: monthly/weekly/yearly/custom"
+    )
+    period_label: Mapped[str] = mapped_column(String(50), nullable=False, comment="显示标签")
+    start_date: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="开始日期")
+    end_date: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="结束日期")
+    status: Mapped[str] = mapped_column(String(20), default="planned", comment="状态: planned/in_progress/completed")
+    is_auto_generated: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否自动生成")
+    
+    # 索引
+    __table_args__ = (
+        {'mysql_charset': 'utf8mb4', 'mysql_collate': 'utf8mb4_unicode_ci'},
+    )
+    
+    # 关系
+    node_instances: Mapped[list["SwimlaneNodeInstanceModel"]] = relationship(
+        "SwimlaneNodeInstanceModel",
+        back_populates="iteration",
+        cascade="all, delete-orphan"
+    )
+    email_messages: Mapped[list["EmailRawMessageModel"]] = relationship(
+        "EmailRawMessageModel",
+        back_populates="iteration_instance"
+    )
+    
+    def __repr__(self) -> str:
+        return f"<IterationInstanceModel(instance_id='{self.instance_id}', period_label='{self.period_label}')>"
+
+
 class SwimlaneNodeInstanceModel(BaseModel):
     """
     泳道图节点实例模型
@@ -66,11 +141,11 @@ class SwimlaneNodeInstanceModel(BaseModel):
     # 基本信息
     instance_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="实例ID")
     iteration_id: Mapped[str] = mapped_column(
-        String(50), 
-        ForeignKey("monthly_iteration.iteration_id"), 
-        nullable=False, 
+        String(50),
+        ForeignKey("iteration_instance.instance_id"),
+        nullable=False,
         index=True,
-        comment="迭代ID"
+        comment="迭代实例ID"
     )
     template_node_id: Mapped[str] = mapped_column(
         String(50), 
@@ -115,7 +190,7 @@ class SwimlaneNodeInstanceModel(BaseModel):
     )
     
     # 关系
-    iteration: Mapped["MonthlyIterationModel"] = relationship("MonthlyIterationModel", back_populates="node_instances")
+    iteration: Mapped["IterationInstanceModel"] = relationship("IterationInstanceModel", back_populates="node_instances")
     template_node: Mapped["SwimlaneNodeModel"] = relationship(
         "SwimlaneNodeModel",
         foreign_keys=[template_node_id],
@@ -586,6 +661,23 @@ class EmailRawMessageModel(Base):
         index=True,
         comment="项目ID"
     )
+    iteration_instance_id: Mapped[Optional[str]] = mapped_column(
+        String(50),
+        ForeignKey("iteration_instance.instance_id"),
+        nullable=True,
+        index=True,
+        comment="关联迭代实例ID"
+    )
+    source_type: Mapped[str] = mapped_column(
+        String(20),
+        default="email",
+        comment="采集来源类型"
+    )
+    collected_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        default=datetime.now,
+        comment="系统采集时间"
+    )
     
     # 邮件基本信息
     subject: Mapped[Optional[str]] = mapped_column(String(500), nullable=True, comment="邮件主题")
@@ -628,6 +720,7 @@ class EmailRawMessageModel(Base):
     # 关系
     email_config: Mapped["ProjectEmailConfigModel"] = relationship("ProjectEmailConfigModel")
     project: Mapped["ProjectModel"] = relationship("ProjectModel", back_populates="email_messages")
+    iteration_instance: Mapped[Optional["IterationInstanceModel"]] = relationship("IterationInstanceModel", back_populates="email_messages")
     
     def __repr__(self) -> str:
         return f"<EmailRawMessageModel(message_id='{self.message_id}', subject='{self.subject}')>"
