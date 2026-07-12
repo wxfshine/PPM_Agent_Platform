@@ -113,6 +113,10 @@ class IterationInstanceModel(BaseModel):
         "EmailRawMessageModel",
         back_populates="iteration_instance"
     )
+    task_instances: Mapped[list["TaskInstanceModel"]] = relationship(
+        "TaskInstanceModel",
+        back_populates="iteration"
+    )
     
     def __repr__(self) -> str:
         return f"<IterationInstanceModel(instance_id='{self.instance_id}', period_label='{self.period_label}')>"
@@ -309,10 +313,10 @@ class TaskInstanceStatus(str, enum.Enum):
     CANCELLED = "cancelled"
 
 
-# SQLAlchemy 枚举类型定义
-TaskImportanceEnum = SQLEnum(TaskImportance, name="task_importance", create_constraint=True, native_enum=True)
-CompletionSystemEnum = SQLEnum(CompletionSystem, name="completion_system", create_constraint=True, native_enum=True)
-TaskInstanceStatusEnum = SQLEnum(TaskInstanceStatus, name="task_instance_status", create_constraint=True, native_enum=True)
+# SQLAlchemy 枚举类型定义（使用枚举值而非名称，匹配前端传值）
+TaskImportanceEnum = SQLEnum(TaskImportance, name="task_importance", create_constraint=True, native_enum=True, values_callable=lambda e: [x.value for x in e])
+CompletionSystemEnum = SQLEnum(CompletionSystem, name="completion_system", create_constraint=True, native_enum=True, values_callable=lambda e: [x.value for x in e])
+TaskInstanceStatusEnum = SQLEnum(TaskInstanceStatus, name="task_instance_status", create_constraint=True, native_enum=True, values_callable=lambda e: [x.value for x in e])
 
 
 class NodeTaskConfigModel(BaseModel):
@@ -466,10 +470,10 @@ class TaskInstanceModel(BaseModel):
     )
     iteration_id: Mapped[Optional[str]] = mapped_column(
         String(50),
-        ForeignKey("monthly_iteration.iteration_id"),
+        ForeignKey("iteration_instance.instance_id"),
         nullable=True,
         index=True,
-        comment="所属迭代ID"
+        comment="所属迭代实例ID"
     )
 
     # 任务信息
@@ -504,7 +508,7 @@ class TaskInstanceModel(BaseModel):
     template: Mapped["SwimlaneTemplateModel"] = relationship("SwimlaneTemplateModel", back_populates="task_instances")
     node: Mapped["SwimlaneNodeModel"] = relationship("SwimlaneNodeModel", back_populates="task_instances")
     config: Mapped[Optional["NodeTaskConfigModel"]] = relationship("NodeTaskConfigModel")
-    iteration: Mapped[Optional["MonthlyIterationModel"]] = relationship("MonthlyIterationModel", back_populates="task_instances")
+    iteration: Mapped[Optional["IterationInstanceModel"]] = relationship("IterationInstanceModel", back_populates="task_instances")
 
     def __repr__(self) -> str:
         return f"<TaskInstanceModel(instance_id='{self.instance_id}', status='{self.status}')>"

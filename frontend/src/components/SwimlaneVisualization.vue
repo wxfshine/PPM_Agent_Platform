@@ -19,6 +19,18 @@
           <el-radio-button label="full">{{ currentLocale === 'zh-CN' ? '完整视图' : 'Full' }}</el-radio-button>
         </el-radio-group>
         <el-button size="small" @click="fitToScreen" :icon="FullScreen">{{ currentLocale === 'zh-CN' ? '适应屏幕' : 'Fit Screen' }}</el-button>
+        <el-dropdown size="small" @command="handleExport" style="margin-left: 8px;">
+          <el-button size="small" :icon="Download">
+            {{ currentLocale === 'zh-CN' ? '导出' : 'Export' }}
+            <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="image">{{ currentLocale === 'zh-CN' ? '导出为图片 (PNG)' : 'Export as Image (PNG)' }}</el-dropdown-item>
+              <el-dropdown-item command="csv">{{ currentLocale === 'zh-CN' ? '导出节点信息 (CSV)' : 'Export Node Info (CSV)' }}</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button v-if="canEdit" size="small" type="primary" @click="showBatchConfig">{{ currentLocale === 'zh-CN' ? '批量配置' : 'Batch Config' }}</el-button>
       </div>
     </div>
@@ -294,20 +306,18 @@
       </div>
     </div>
     
-    <!-- 节点配置面板 -->
+    <!-- 节点任务配置面板 -->
     <el-drawer
       v-model="drawerVisible"
-      :title="selectedNode ? selectedNode.title : '节点配置'"
-      size="500px"
+      :title="selectedNode ? selectedNode.title : '节点任务配置'"
+      size="70%"
     >
-      <node-config-panel
-        v-if="selectedNode"
-        :node="selectedNode"
+      <NodeTaskConfig
+        v-model="drawerVisible"
         :project-id="projectId"
         :template-id="templateId"
-        :can-edit="canEdit"
-        @save="handleConfigSave"
-        @cancel="drawerVisible = false"
+        :template-name="templateData ? getLocalizedText(templateData.template_name) : ''"
+        :nodes="templateData ? templateData.nodes || [] : []"
       />
     </el-drawer>
   </div>
@@ -316,9 +326,9 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { FullScreen, Refresh, CircleClose } from '@element-plus/icons-vue'
+import { FullScreen, Refresh, CircleClose, Download, ArrowDown } from '@element-plus/icons-vue'
 import axios from 'axios'
-import NodeConfigPanel from './NodeConfigPanel.vue'
+import NodeTaskConfig from './NodeTaskConfig.vue'
 import { useThemeStore } from '../stores/theme'
 
 const themeStore = useThemeStore()
@@ -400,30 +410,34 @@ const loadData = async () => {
   error.value = null
   
   try {
-    // 加载模板列表
-    const templateListRes = await axios.get(
-      `/api/v1/project-config/${props.projectId}/swimlane-templates`
-    )
-    
-    if (templateListRes.data.success && templateListRes.data.data.length > 0) {
-      const templateId = templateListRes.data.data[0].template_id
-      
-      // 加载完整模板结构数据
-      const templateRes = await axios.get(`/api/v1/swimlane/templates/${templateId}`)
+    if (props.templateId) {
+      const templateRes = await axios.get(`/api/v1/swimlane/templates/${props.templateId}`)
       if (templateRes.data.success) {
         templateData.value = templateRes.data.data
       } else {
         error.value = '加载模板数据失败'
       }
     } else {
-      templateData.value = null
+      const templateListRes = await axios.get(
+        `/api/v1/project-config/${props.projectId}/swimlane-templates`
+      )
+      
+      if (templateListRes.data.success && templateListRes.data.data.length > 0) {
+        const templateId = templateListRes.data.data[0].template_id
+        
+        const templateRes = await axios.get(`/api/v1/swimlane/templates/${templateId}`)
+        if (templateRes.data.success) {
+          templateData.value = templateRes.data.data
+        } else {
+          error.value = '加载模板数据失败'
+        }
+      } else {
+        templateData.value = null
+      }
     }
     
-    // 加载任务配置
     if (props.templateId) {
-      const configRes = await axios.get(
-        `/api/v1/project-config/${props.projectId}/node-task-configs?template_id=${props.templateId}`
-      )
+      const configRes = await axios.get(`/api/v1/node-tasks/by-template/${props.templateId}`)
       if (configRes.data.success) {
         taskConfigs.value = configRes.data.data || []
       }
@@ -474,8 +488,13 @@ const layout = computed(() => {
   // 按 branchId::roleId 索引节点
   const nodesByBranchRole = new Map()
   ;(data.nodes || []).forEach(node => {
-    const branchId = node.branch_id || node.branchId
+    let branchId = node.branch_id || node.branchId
     const roleId = node.role_id || node.roleId
+    // If branch_id is empty, use the stage's default branch
+    if (!branchId) {
+      const stageId = node.stage_id || node.stageId
+      branchId = `${stageId}_default`
+    }
     const key = `${branchId}::${roleId}`
     if (!nodesByBranchRole.has(key)) {
       nodesByBranchRole.set(key, [])
@@ -509,7 +528,7 @@ const layout = computed(() => {
     
     if (!branches.length) {
       branchLayouts.push({
-        id: `${stageId}__default_branch`,
+        id: `${stageId}_default`,
         stageId: stageId,
         order: 1,
         name: null,
@@ -897,6 +916,245 @@ const fitToScreen = () => {
 
 const createTemplate = () => {
   ElMessage.info('请使用"泳道图模板"标签页创建模板')
+}
+
+// ==================== 导出功能 ====================
+const handleExport = (command) => {
+  if (command === 'image') {
+    exportAsImage()
+  } else if (command === 'csv') {
+    exportAsCSV()
+  }
+}
+
+const exportAsImage = () => {
+  if (!canvasRef.value || !layout.value) return
+
+  const svgEl = canvasRef.value.querySelector('svg')
+  if (!svgEl) {
+    ElMessage.error('未找到泳道图SVG元素')
+    return
+  }
+
+  try {
+    // 克隆SVG
+    const clonedSvg = svgEl.cloneNode(true)
+    clonedSvg.style.transform = 'none'
+
+    // 移除transform属性，确保完整尺寸
+    clonedSvg.removeAttribute('transform')
+    clonedSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    clonedSvg.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    clonedSvg.setAttribute('width', layout.value.width)
+    clonedSvg.setAttribute('height', layout.value.height)
+    clonedSvg.setAttribute('viewBox', `0 0 ${layout.value.width} ${layout.value.height}`)
+
+    // 将 foreignObject 替换为 SVG text 元素
+    const foreignObjects = clonedSvg.querySelectorAll('foreignObject')
+    const svgNS = 'http://www.w3.org/2000/svg'
+
+    foreignObjects.forEach(fo => {
+      const x = parseFloat(fo.getAttribute('x') || 0)
+      const y = parseFloat(fo.getAttribute('y') || 0)
+      const width = parseFloat(fo.getAttribute('width') || 0)
+      const height = parseFloat(fo.getAttribute('height') || 0)
+      const div = fo.querySelector('div')
+      const text = div ? div.textContent.trim() : ''
+      if (!text) {
+        fo.parentNode.removeChild(fo)
+        return
+      }
+
+      // 判断是阶段标题还是节点标题
+      const isStageTitle = fo.parentNode.classList.contains('stage-labels')
+      const isBranchLabel = fo.parentNode.classList.contains('branch-labels')
+      const isNodeText = !isStageTitle && !isBranchLabel
+
+      // 创建 text 元素
+      const textEl = document.createElementNS(svgNS, 'text')
+      textEl.setAttribute('x', x + width / 2)
+      textEl.setAttribute('text-anchor', 'middle')
+      textEl.setAttribute('pointer-events', 'none')
+
+      if (isStageTitle) {
+        textEl.setAttribute('y', y + height / 2 + 6)
+        textEl.setAttribute('font-size', '14')
+        textEl.setAttribute('font-weight', '600')
+        textEl.setAttribute('fill', '#ffffff')
+        textEl.textContent = text
+      } else if (isBranchLabel) {
+        textEl.setAttribute('y', y + height / 2 + 5)
+        textEl.setAttribute('font-size', '12')
+        textEl.setAttribute('font-weight', '500')
+        textEl.setAttribute('fill', '#ffffff')
+        textEl.textContent = text
+      } else {
+        // 节点标题：支持多行文本
+        textEl.setAttribute('font-size', '12')
+        textEl.setAttribute('font-weight', '500')
+        textEl.setAttribute('fill', '#1f2937')
+
+        // 简单的文本换行（按字符数切分）
+        const maxChars = 8
+        const lines = []
+        let remaining = text
+        while (remaining.length > 0) {
+          lines.push(remaining.slice(0, maxChars))
+          remaining = remaining.slice(maxChars)
+        }
+        if (lines.length === 0) lines.push(text)
+
+        const lineHeight = 16
+        const totalHeight = lines.length * lineHeight
+        const startY = y + (height - totalHeight) / 2 + lineHeight - 2
+
+        lines.forEach((line, i) => {
+          const tspan = document.createElementNS(svgNS, 'tspan')
+          tspan.setAttribute('x', x + width / 2)
+          tspan.setAttribute('y', startY + i * lineHeight)
+          tspan.textContent = line
+          textEl.appendChild(tspan)
+        })
+      }
+
+      fo.parentNode.replaceChild(textEl, fo)
+    })
+
+    // 内联样式：为元素设置明确的填充色
+    const nodeRects = clonedSvg.querySelectorAll('.node-shape')
+    nodeRects.forEach(rect => {
+      // 保留原有 fill 和 stroke 属性（SVG属性在序列化时会保留）
+    })
+
+    // 序列化SVG
+    const serializer = new XMLSerializer()
+    let svgString = serializer.serializeToString(clonedSvg)
+
+    // 在 SVG 开始标签之后、第一个子元素之前插入白色背景
+    // 找到第一个 < 的位置（即 SVG 开始标签之后）
+    const firstChildIndex = svgString.indexOf('>', svgString.indexOf('<svg')) + 1
+    const bgRect = `<rect x="0" y="0" width="${layout.value.width}" height="${layout.value.height}" fill="#ffffff"/>`
+    svgString = svgString.slice(0, firstChildIndex) + bgRect + svgString.slice(firstChildIndex)
+
+    const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(svgBlob)
+
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+
+    const timeoutId = setTimeout(() => {
+      ElMessage.error('图片导出超时，请尝试使用浏览器截图功能')
+      URL.revokeObjectURL(url)
+    }, 10000)
+
+    img.onload = () => {
+      clearTimeout(timeoutId)
+      try {
+        const scale = 2
+        const canvas = document.createElement('canvas')
+        canvas.width = layout.value.width * scale
+        canvas.height = layout.value.height * scale
+        const ctx = canvas.getContext('2d')
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(0, 0, canvas.width, canvas.height)
+        ctx.scale(scale, scale)
+        ctx.drawImage(img, 0, 0, layout.value.width, layout.value.height)
+
+        canvas.toBlob((blob) => {
+          if (blob) {
+            const templateName = templateData.value ? getLocalizedText(templateData.value.template_name) : 'swimlane'
+            const a = document.createElement('a')
+            a.href = URL.createObjectURL(blob)
+            a.download = `${templateName}.png`
+            a.click()
+            URL.revokeObjectURL(a.href)
+            ElMessage.success('泳道图图片已导出')
+          } else {
+            ElMessage.error('图片生成失败')
+          }
+        }, 'image/png')
+      } catch (e) {
+        console.error('canvas绘制失败:', e)
+        ElMessage.error('图片导出失败: ' + e.message)
+      }
+      URL.revokeObjectURL(url)
+    }
+    img.onerror = (e) => {
+      clearTimeout(timeoutId)
+      console.error('SVG图片加载失败:', e)
+      ElMessage.error('SVG渲染失败，请尝试使用浏览器截图功能')
+      URL.revokeObjectURL(url)
+    }
+    img.src = url
+  } catch (e) {
+    console.error('导出图片失败:', e)
+    ElMessage.error('导出图片失败: ' + e.message)
+  }
+}
+
+const exportAsCSV = () => {
+  if (!templateData.value || !layout.value) return
+
+  const data = templateData.value
+  const nodes = data.nodes || []
+  const roles = data.roles || []
+  const stages = data.stages || []
+
+  // 构建角色和阶段的映射
+  const roleMap = new Map()
+  roles.forEach(r => roleMap.set(r.role_id, r))
+  const stageMap = new Map()
+  stages.forEach(s => stageMap.set(s.stage_id, s))
+
+  // CSV表头
+  const headers = ['序号', '节点ID', '节点名称', '节点类型', '所属角色ID', '所属角色名称', '所属阶段ID', '所属阶段名称', '分支ID', '排序号']
+  const rows = [headers]
+
+  // 按order排序节点
+  const sortedNodes = [...nodes].sort((a, b) => (a.order || 0) - (b.order || 0))
+
+  sortedNodes.forEach((node, index) => {
+    const role = roleMap.get(node.role_id)
+    const stage = stageMap.get(node.stage_id)
+    const nodeTitle = getLocalizedText(node.title) || node.node_id
+    const roleName = role ? (getLocalizedText(role.role_name) || role.role_id) : node.role_id
+    const stageName = stage ? (getLocalizedText(stage.stage_name) || stage.stage_id) : node.stage_id
+
+    rows.push([
+      index + 1,
+      node.node_id,
+      nodeTitle,
+      node.node_type || 'task',
+      node.role_id,
+      roleName,
+      node.stage_id,
+      stageName,
+      node.branch_id || '',
+      node.order || 0
+    ])
+  })
+
+  // 生成CSV字符串（使用BOM头确保Excel正确识别中文）
+  const csvContent = '\uFEFF' + rows.map(row =>
+    row.map(cell => {
+      const str = String(cell)
+      // 包含逗号、引号或换行时需要用引号包裹
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return '"' + str.replace(/"/g, '""') + '"'
+      }
+      return str
+    }).join(',')
+  ).join('\n')
+
+  // 下载
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' })
+  const templateName = getLocalizedText(data.template_name) || 'swimlane'
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `${templateName}_节点信息.csv`
+  a.click()
+  URL.revokeObjectURL(a.href)
+  ElMessage.success(`已导出 ${sortedNodes.length} 个节点信息`)
 }
 
 const showBatchConfig = () => {

@@ -262,6 +262,50 @@ class TaskInstanceRepository(BaseRepository[TaskInstanceModel]):
             logger.error(f"Failed to get task instances by status {status}: {str(e)}")
             raise
     
+    async def get_by_iteration_and_node(
+        self,
+        session: AsyncSession,
+        iteration_id: str,
+        node_id: str
+    ) -> List[TaskInstanceModel]:
+        """根据迭代ID和节点ID获取任务实例"""
+        try:
+            result = await session.execute(
+                select(self.model)
+                .where(
+                    self.model.iteration_id == iteration_id,
+                    self.model.node_id == node_id,
+                    self.model.is_deleted == False
+                )
+                .order_by(self.model.created_at.desc())
+            )
+            return result.scalars().all()
+        except Exception as e:
+            logger.error(f"Failed to get task instances by iteration {iteration_id} and node {node_id}: {str(e)}")
+            raise
+    
+    async def get_by_iteration_and_template(
+        self,
+        session: AsyncSession,
+        iteration_id: str,
+        template_id: str
+    ) -> List[TaskInstanceModel]:
+        """根据迭代ID和模板ID获取所有任务实例"""
+        try:
+            result = await session.execute(
+                select(self.model)
+                .where(
+                    self.model.iteration_id == iteration_id,
+                    self.model.template_id == template_id,
+                    self.model.is_deleted == False
+                )
+                .order_by(self.model.node_id, self.model.created_at.desc())
+            )
+            return result.scalars().all()
+        except Exception as e:
+            logger.error(f"Failed to get task instances by iteration {iteration_id} and template {template_id}: {str(e)}")
+            raise
+    
     async def get_pending_tasks(
         self,
         session: AsyncSession,
@@ -276,7 +320,7 @@ class TaskInstanceRepository(BaseRepository[TaskInstanceModel]):
                     self.model.status == TaskInstanceStatus.PENDING,
                     self.model.is_deleted == False
                 )
-                .order_by(self.model.due_date.asc())
+                .order_by(self.model.planned_end_date.asc())
             )
             return result.scalars().all()
         except Exception as e:
@@ -296,11 +340,11 @@ class TaskInstanceRepository(BaseRepository[TaskInstanceModel]):
                 select(self.model)
                 .where(
                     self.model.project_id == project_id,
-                    self.model.due_date < datetime.now(),
+                    self.model.planned_end_date < datetime.now(),
                     self.model.status.in_([TaskInstanceStatus.PENDING, TaskInstanceStatus.IN_PROGRESS]),
                     self.model.is_deleted == False
                 )
-                .order_by(self.model.due_date.asc())
+                .order_by(self.model.planned_end_date.asc())
             )
             return result.scalars().all()
         except Exception as e:

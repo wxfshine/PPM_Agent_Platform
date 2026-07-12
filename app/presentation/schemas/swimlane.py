@@ -1,15 +1,16 @@
 """
 泳道图相关模式
 """
-from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any, Union
+from pydantic import BaseModel, Field, field_validator
 from datetime import datetime
+import json
 
 
 class SwimlaneTemplateBase(BaseModel):
     """泳道图模板基础"""
     template_id: str = Field(..., description="模板ID")
-    template_name: str = Field(..., description="模板名称")
+    template_name: Any = Field(..., description="模板名称")
     version: str = Field(default="1.0", description="版本号")
     description: Optional[str] = Field(None, description="描述")
     is_default: bool = Field(default=False, description="是否默认")
@@ -24,10 +25,34 @@ class SwimlaneTemplateResponse(SwimlaneTemplateBase):
     """泳道图模板响应"""
     created_at: datetime
     updated_at: datetime
-    meta: Dict[str, Any]
+    meta: Any = None
+    project_id: Optional[str] = None
+    schedule_type: Optional[str] = None
+    iteration_count: Optional[int] = None
+    schedule_start_date: Optional[Any] = None
     
     class Config:
         from_attributes = True
+
+    @field_validator("template_name", mode="before")
+    @classmethod
+    def parse_template_name(cls, v):
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except:
+                return {"zh-CN": v, "en-US": v}
+        return v
+
+    @field_validator("meta", mode="before")
+    @classmethod
+    def parse_meta(cls, v):
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except:
+                return {}
+        return v
 
 
 class SwimlaneNodeInstanceBase(BaseModel):

@@ -254,29 +254,70 @@ class SwimlaneService:
             
             # 创建分支
             branch_map = {}
+            stage_default_branch = {}  # stage_id -> default branch_id
             for stage_data in template_data.get("stages", []):
                 stage_id = stage_data["stage_id"]
-                for branch_data in stage_data.get("branches", []):
+                stage_branches = stage_data.get("branches", [])
+                if not stage_branches:
+                    # Auto-create a default branch for stages without branches
+                    default_branch_id = f"{stage_id}_default"
                     branch = await SwimlaneBranchRepository().create(
                         session,
-                        branch_id=branch_data["branch_id"],
+                        branch_id=default_branch_id,
                         template_id=template_id,
                         stage_id=stage_map[stage_id],
-                        branch_name=branch_data["branch_name"],
-                        order=branch_data.get("order", 0),
-                        description=branch_data.get("description")
+                        branch_name={"zh-CN": "默认", "en-US": "Default"},
+                        order=0,
+                        description=None
                     )
-                    branch_map[branch_data["branch_id"]] = branch.branch_id
-            
+                    branch_map[default_branch_id] = branch.branch_id
+                    stage_default_branch[stage_id] = default_branch_id
+                else:
+                    for branch_data in stage_branches:
+                        branch = await SwimlaneBranchRepository().create(
+                            session,
+                            branch_id=branch_data["branch_id"],
+                            template_id=template_id,
+                            stage_id=stage_map[stage_id],
+                            branch_name=branch_data["branch_name"],
+                            order=branch_data.get("order", 0),
+                            description=branch_data.get("description")
+                        )
+                        branch_map[branch_data["branch_id"]] = branch.branch_id
+
             # 创建节点
             for node_data in template_data.get("nodes", []):
+                # Resolve branch_id: use branch_map if available, else default branch for the stage
+                raw_branch_id = node_data.get("branch_id", "")
+                node_stage_id = stage_map.get(node_data["stage_id"], node_data["stage_id"])
+                if raw_branch_id and raw_branch_id in branch_map:
+                    resolved_branch_id = branch_map[raw_branch_id]
+                else:
+                    # Use the stage's default branch
+                    resolved_branch_id = stage_default_branch.get(
+                        node_data["stage_id"],
+                        f"{node_stage_id}_default"
+                    )
+                    # Ensure the default branch exists in branch_map
+                    if resolved_branch_id not in branch_map:
+                        branch = await SwimlaneBranchRepository().create(
+                            session,
+                            branch_id=resolved_branch_id,
+                            template_id=template_id,
+                            stage_id=node_stage_id,
+                            branch_name={"zh-CN": "默认", "en-US": "Default"},
+                            order=0,
+                            description=None
+                        )
+                        branch_map[resolved_branch_id] = branch.branch_id
+
                 await SwimlaneNodeRepository().create(
                     session,
                     node_id=node_data["node_id"],
                     template_id=template_id,
                     role_id=role_map.get(node_data["role_id"], node_data["role_id"]),
-                    stage_id=stage_map.get(node_data["stage_id"], node_data["stage_id"]),
-                    branch_id=branch_map.get(node_data["branch_id"], node_data["branch_id"]),
+                    stage_id=node_stage_id,
+                    branch_id=resolved_branch_id,
                     order=node_data.get("order", 0),
                     node_type=node_data.get("node_type", "task"),
                     title=node_data.get("title", {}),

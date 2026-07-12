@@ -1,76 +1,45 @@
 <template>
   <div class="swimlane-template">
-    <!-- 有模板时显示列表 -->
-    <template v-if="templates.length > 0">
-      <el-row :gutter="20">
-        <el-col v-for="template in templates" :key="template.template_id" :span="12">
-          <el-card shadow="hover" class="template-card">
-            <template #header>
-              <div class="template-header">
-                <span class="template-name">{{ template.template_name }}</span>
-                <el-tag v-if="template.is_default" type="success" size="small">默认</el-tag>
-              </div>
-            </template>
-            
-            <div class="template-info">
-              <p><strong>版本:</strong> {{ template.version }}</p>
-              <p><strong>描述:</strong> {{ template.description || '暂无描述' }}</p>
-              <p><strong>创建时间:</strong> {{ formatDate(template.created_at) }}</p>
-              <!-- 新增：迭代配置信息 -->
-              <el-divider />
-              <p><strong>迭代类型:</strong> 
-                <el-tag size="small" type="info">{{ getScheduleTypeText(template.schedule_type) }}</el-tag>
-              </p>
-              <p><strong>迭代周期:</strong> {{ template.iteration_count || 12 }} 次</p>
-              <p v-if="template.schedule_start_date"><strong>开始日期:</strong> {{ formatDate(template.schedule_start_date) }}</p>
-            </div>
-            
-            <template #footer v-if="canEdit">
-              <el-button type="primary" size="small" text @click="editTemplate(template)">编辑</el-button>
-              <el-button type="warning" size="small" text @click="editSchedule(template)">迭代配置</el-button>
-              <el-button type="danger" size="small" text>删除</el-button>
-            </template>
-          </el-card>
-        </el-col>
-      </el-row>
-      
-      <div class="actions" v-if="canEdit">
-        <el-button type="primary" :icon="Plus" @click="showCreateDialog">创建模板</el-button>
-      </div>
+    <template v-if="currentTemplate">
+      <el-card shadow="hover" class="template-card">
+        <template #header>
+          <div class="template-header">
+            <span class="template-name">{{ getTemplateName(currentTemplate) }}</span>
+            <el-tag v-if="currentTemplate.is_default" type="success" size="small">默认</el-tag>
+          </div>
+        </template>
+        
+        <div class="template-info">
+          <p><strong>模板ID:</strong> {{ currentTemplate.template_id }}</p>
+          <p><strong>版本:</strong> {{ currentTemplate.version }}</p>
+          <p><strong>描述:</strong> {{ currentTemplate.description || '暂无描述' }}</p>
+          <p><strong>创建时间:</strong> {{ formatDate(currentTemplate.created_at) }}</p>
+          <el-divider />
+          <p><strong>迭代类型:</strong> 
+            <el-tag size="small" type="info">{{ getScheduleTypeText(currentTemplate.schedule_type) }}</el-tag>
+          </p>
+          <p><strong>迭代周期:</strong> {{ currentTemplate.iteration_count || 12 }} 次</p>
+          <p v-if="currentTemplate.schedule_start_date"><strong>开始日期:</strong> {{ formatDate(currentTemplate.schedule_start_date) }}</p>
+        </div>
+        
+        <template #footer v-if="canEdit">
+          <el-button type="primary" size="small" text @click="editTemplate(currentTemplate)">编辑</el-button>
+          <el-button type="warning" size="small" text @click="editSchedule(currentTemplate)">迭代配置</el-button>
+          <el-button type="success" size="small" text @click="openNodeTaskConfig(currentTemplate)">节点任务配置</el-button>
+          <el-button type="danger" size="small" text @click="deleteTemplate(currentTemplate)">删除</el-button>
+        </template>
+      </el-card>
     </template>
     
-    <!-- 无模板但能编辑 -->
-    <el-empty v-else-if="canEdit" description="暂无泳道图模板">
-      <el-button type="primary" :icon="Plus" @click="showCreateDialog">创建模板</el-button>
-    </el-empty>
-    
-    <!-- 无模板且不能编辑 -->
-    <el-empty v-else description="暂无泳道图模板" />
+    <el-empty v-else description="暂无选中的泳道图模板" />
 
-    <!-- 创建对话框 -->
-    <el-dialog v-model="dialogVisible" title="创建泳道图模板" width="500px">
-      <el-form :model="form" :rules="rules" ref="formRef" label-width="100px">
-        <el-form-item label="模板ID" prop="template_id">
-          <el-input v-model="form.template_id" placeholder="如: template_001" />
-        </el-form-item>
-        <el-form-item label="模板名称" prop="template_name">
-          <el-input v-model="form.template_name" placeholder="输入模板名称" />
-        </el-form-item>
-        <el-form-item label="版本" prop="version">
-          <el-input v-model="form.version" placeholder="如: 1.0" />
-        </el-form-item>
-        <el-form-item label="描述" prop="description">
-          <el-input v-model="form.description" type="textarea" rows="3" />
-        </el-form-item>
-      </el-form>
-      
-      <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">创建</el-button>
-      </template>
-    </el-dialog>
+    <SwimlaneWizard
+      v-model="wizardVisible"
+      :project-id="projectId"
+      :edit-template-id="editingTemplateId"
+      @updated="handleWizardUpdated"
+    />
 
-    <!-- 迭代配置对话框 -->
     <el-dialog v-model="scheduleDialogVisible" title="配置迭代计划" width="500px">
       <el-form :model="scheduleForm" :rules="scheduleRules" ref="scheduleFormRef" label-width="100px">
         <el-form-item label="迭代类型" prop="schedule_type">
@@ -105,44 +74,53 @@
         <el-button type="primary" :loading="scheduleSubmitting" @click="handleScheduleSubmit">保存</el-button>
       </template>
     </el-dialog>
+
+    <!-- 节点任务配置抽屉 -->
+    <NodeTaskConfig
+      v-model="nodeTaskConfigVisible"
+      :project-id="projectId"
+      :template-id="currentTemplateForTaskConfig?.template_id || ''"
+      :template-name="currentTemplateForTaskConfig ? getTemplateName(currentTemplateForTaskConfig) : ''"
+      :nodes="templateNodes"
+      :iterations="templateIterations"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { ref, computed, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
+import SwimlaneWizard from './SwimlaneWizard.vue'
+import NodeTaskConfig from './NodeTaskConfig.vue'
 
 const props = defineProps({
   projectId: String,
+  templateId: String,
+  templates: Array,
   canEdit: Boolean
 })
 
-const templates = ref([])
-const loading = ref(false)
-const dialogVisible = ref(false)
-const submitting = ref(false)
-const formRef = ref()
+const emit = defineEmits(['updated', 'deleted'])
 
-const form = ref({
-  template_id: '',
-  template_name: '',
-  version: '1.0',
-  description: ''
+const currentTemplate = computed(() => {
+  if (!props.templateId || !props.templates) return null
+  return props.templates.find(t => t.template_id === props.templateId) || null
 })
 
-const rules = {
-  template_id: [{ required: true, message: '请输入模板ID', trigger: 'blur' }],
-  template_name: [{ required: true, message: '请输入模板名称', trigger: 'blur' }],
-  version: [{ required: true, message: '请输入版本', trigger: 'blur' }]
-}
+const wizardVisible = ref(false)
+const editingTemplateId = ref('')
 
-// 迭代配置对话框
 const scheduleDialogVisible = ref(false)
 const scheduleSubmitting = ref(false)
 const scheduleFormRef = ref()
-const currentTemplate = ref(null)
+const editingTemplate = ref(null)
+
+// 节点任务配置
+const nodeTaskConfigVisible = ref(false)
+const currentTemplateForTaskConfig = ref(null)
+const templateNodes = ref([])
+const templateIterations = ref([])
 
 const scheduleForm = ref({
   schedule_type: 'monthly',
@@ -156,7 +134,22 @@ const scheduleRules = {
   iteration_count: [{ required: true, message: '请输入迭代次数', trigger: 'blur' }]
 }
 
-// 获取迭代类型文本
+const getTemplateName = (tpl) => {
+  if (!tpl) return ''
+  if (typeof tpl.template_name === 'object') {
+    return tpl.template_name['zh-CN'] || tpl.template_name['zh_CN'] || tpl.template_id
+  }
+  if (typeof tpl.template_name === 'string') {
+    try {
+      const parsed = JSON.parse(tpl.template_name)
+      return parsed['zh-CN'] || parsed['zh_CN'] || tpl.template_id
+    } catch (e) {
+      return tpl.template_name
+    }
+  }
+  return tpl.template_id
+}
+
 const getScheduleTypeText = (type) => {
   const typeMap = {
     'weekly': '自然周',
@@ -167,46 +160,45 @@ const getScheduleTypeText = (type) => {
   return typeMap[type] || type || '自然月'
 }
 
-// 加载模板列表
-const loadTemplates = async () => {
-  loading.value = true
-  try {
-    const response = await axios.get(`/api/v1/project-config/${props.projectId}/swimlane-templates`)
-    if (response.data.success) {
-      templates.value = response.data.data || []
-    }
-  } catch (error) {
-    ElMessage.error('获取泳道图模板失败')
-  } finally {
-    loading.value = false
-  }
-}
-
-// 格式化日期
 const formatDate = (dateStr) => {
   if (!dateStr) return 'N/A'
   return new Date(dateStr).toLocaleDateString('zh-CN')
 }
 
-// 显示创建对话框
-const showCreateDialog = () => {
-  form.value = {
-    template_id: `${props.projectId}_template_01`,
-    template_name: '',
-    version: '1.0',
-    description: ''
-  }
-  dialogVisible.value = true
-}
-
-// 编辑模板
 const editTemplate = (template) => {
-  ElMessage.info('模板编辑功能开发中')
+  editingTemplateId.value = template.template_id
+  wizardVisible.value = true
 }
 
-// 编辑迭代配置
+const handleWizardUpdated = () => {
+  emit('updated')
+}
+
+// 节点任务配置
+const openNodeTaskConfig = async (template) => {
+  currentTemplateForTaskConfig.value = template
+  // 先加载模板节点和迭代，再打开抽屉
+  try {
+    const [nodesRes, iterRes] = await Promise.all([
+      axios.get(`/api/v1/swimlane/public/templates/${template.template_id}`),
+      axios.get(`/api/v1/iteration-instances/by-template/${template.template_id}`)
+    ])
+    if (nodesRes.data.success || nodesRes.data.data) {
+      templateNodes.value = nodesRes.data.data?.nodes || []
+    }
+    if (iterRes.data.success || iterRes.data.data) {
+      templateIterations.value = iterRes.data.data || []
+    }
+  } catch (error) {
+    console.error('加载模板数据失败', error)
+    templateNodes.value = []
+    templateIterations.value = []
+  }
+  nodeTaskConfigVisible.value = true
+}
+
 const editSchedule = (template) => {
-  currentTemplate.value = template
+  editingTemplate.value = template
   scheduleForm.value = {
     schedule_type: template.schedule_type || 'monthly',
     schedule_start_date: template.schedule_start_date || null,
@@ -216,21 +208,20 @@ const editSchedule = (template) => {
   scheduleDialogVisible.value = true
 }
 
-// 提交迭代配置
 const handleScheduleSubmit = async () => {
   await scheduleFormRef.value.validate(async (valid) => {
     if (valid) {
       scheduleSubmitting.value = true
       try {
         const response = await axios.put(
-          `/api/v1/swimlane/templates/${currentTemplate.value.template_id}/schedule`,
+          `/api/v1/swimlane/templates/${editingTemplate.value.template_id}/schedule`,
           scheduleForm.value
         )
         
         if (response.data.success) {
           ElMessage.success('迭代配置更新成功')
           scheduleDialogVisible.value = false
-          await loadTemplates()
+          emit('updated')
         } else {
           ElMessage.error(response.data.message)
         }
@@ -243,36 +234,32 @@ const handleScheduleSubmit = async () => {
   })
 }
 
-// 提交表单
-const handleSubmit = async () => {
-  await formRef.value.validate(async (valid) => {
-    if (valid) {
-      submitting.value = true
-      try {
-        const response = await axios.post(
-          `/api/v1/project-config/${props.projectId}/swimlane-templates`,
-          form.value
-        )
-        
-        if (response.data.success) {
-          ElMessage.success('创建成功')
-          dialogVisible.value = false
-          await loadTemplates()
-        } else {
-          ElMessage.error(response.data.message)
-        }
-      } catch (error) {
-        ElMessage.error(error.response?.data?.message || '创建失败')
-      } finally {
-        submitting.value = false
+const deleteTemplate = async (template) => {
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除泳道图模板"${getTemplateName(template)}"吗？删除后不可恢复。`,
+      '删除确认',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
       }
+    )
+    
+    const response = await axios.delete(`/api/v1/swimlane/templates/${template.template_id}`)
+    
+    if (response.data.success) {
+      ElMessage.success('模板删除成功')
+      emit('deleted', template.template_id)
+    } else {
+      ElMessage.error(response.data.message)
     }
-  })
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error(error.response?.data?.message || '删除失败')
+    }
+  }
 }
-
-onMounted(() => {
-  loadTemplates()
-})
 </script>
 
 <style scoped>

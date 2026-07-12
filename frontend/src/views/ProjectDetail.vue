@@ -94,11 +94,11 @@
           <el-option
             v-for="tpl in swimlaneTemplates"
             :key="tpl.template_id"
-            :label="tpl.template_name?.zh_CN || tpl.template_id"
+            :label="getTemplateName(tpl)"
             :value="tpl.template_id"
           >
             <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span>{{ tpl.template_name?.zh_CN || tpl.template_id }}</span>
+              <span>{{ getTemplateName(tpl) }}</span>
               <el-tag size="small" type="info">{{ getScheduleTypeShort(tpl.schedule_type) }}</el-tag>
             </div>
           </el-option>
@@ -140,11 +140,15 @@
           />
         </el-tab-pane>
 
-        <!-- 泳道图模板列表 -->
-        <el-tab-pane label="泳道图模板" name="swimlane">
+        <!-- 泳道图模板配置 -->
+        <el-tab-pane label="泳道图模板配置" name="swimlane">
           <swimlane-template
             :project-id="projectId"
+            :template-id="templateId"
+            :templates="swimlaneTemplates"
             :can-edit="canManage"
+            @updated="loadSwimlaneTemplates"
+            @deleted="handleTemplateDeleted"
           />
         </el-tab-pane>
 
@@ -271,6 +275,13 @@
       <el-button type="primary" @click="handleSave" :loading="saving">保存</el-button>
     </template>
   </el-dialog>
+
+  <!-- 泳道图创建向导 -->
+  <swimlane-wizard
+    v-model="wizardVisible"
+    :project-id="projectId"
+    @created="handleWizardCreated"
+  />
 </div>
 </template>
 
@@ -287,6 +298,7 @@ import NodeTaskConfig from '../components/NodeTaskConfig.vue'
 import ProjectMembers from '../components/ProjectMembers.vue'
 import SwimlaneVisualization from '../components/SwimlaneVisualization.vue'
 import ProjectProgress from '../components/ProjectProgress.vue'
+import SwimlaneWizard from '../components/SwimlaneWizard.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -301,6 +313,9 @@ const activeTab = ref('visualization')
 const swimlaneTemplates = ref([])
 const selectedTemplateId = ref('')
 const currentTemplate = ref(null)
+
+// 泳道图创建向导
+const wizardVisible = ref(false)
 
 // 编辑相关
 const editDialogVisible = ref(false)
@@ -369,14 +384,16 @@ const loadSwimlaneTemplates = async () => {
     const response = await axios.get(`/api/v1/swimlane/templates/project/${projectId.value}`)
     if (response.data.success) {
       let templates = response.data.data || []
-      // template_name 可能是 JSON 字符串，需要解析
       templates = templates.map(t => {
         if (typeof t.template_name === 'string') {
           try {
             t.template_name = JSON.parse(t.template_name)
           } catch (e) {
-            // 解析失败保持原样
+            t.template_name = { 'zh-CN': t.template_name, 'en-US': t.template_name }
           }
+        }
+        if (!t.template_name || typeof t.template_name !== 'object') {
+          t.template_name = { 'zh-CN': t.template_id, 'en-US': t.template_id }
         }
         return t
       })
@@ -400,13 +417,50 @@ const handleTemplateChange = (templateId) => {
 
 // 跳转创建泳道图
 const goToCreateTemplate = () => {
-  activeTab.value = 'swimlane'
+  wizardVisible.value = true
+}
+
+// 泳道图创建成功回调
+const handleWizardCreated = async () => {
+  wizardVisible.value = false
+  ElMessage.success('泳道图创建成功')
+  // 重新加载模板列表
+  await loadSwimlaneTemplates()
+}
+
+// 泳道图模板删除回调
+const handleTemplateDeleted = async (templateId) => {
+  // 如果删除的是当前选中的模板，选中第一个
+  if (selectedTemplateId.value === templateId) {
+    selectedTemplateId.value = ''
+    currentTemplate.value = null
+  }
+  await loadSwimlaneTemplates()
 }
 
 // 迭代类型简短显示
 const getScheduleTypeShort = (type) => {
   const map = { monthly: '月度', weekly: '周度', yearly: '年度', custom: '自定义' }
   return map[type] || 'N/A'
+}
+
+// 获取模板名称（兼容 zh-CN / zh_CN 两种格式）
+const getTemplateName = (tpl) => {
+  if (!tpl) return ''
+  const name = tpl.template_name
+  if (!name) return tpl.template_id
+  if (typeof name === 'string') {
+    try {
+      const parsed = JSON.parse(name)
+      return parsed['zh-CN'] || parsed['zh_CN'] || parsed['en-US'] || parsed['en_US'] || tpl.template_id
+    } catch (e) {
+      return name
+    }
+  }
+  if (typeof name === 'object') {
+    return name['zh-CN'] || name['zh_CN'] || name['en-US'] || name['en_US'] || tpl.template_id
+  }
+  return tpl.template_id
 }
 
 // 加载项目详情

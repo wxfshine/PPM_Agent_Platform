@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from loguru import logger
 
 from app.presentation.schemas.common import BaseResponse, PaginatedResponse
+from app.presentation.schemas.swimlane import SwimlaneTemplateResponse
 from app.core_business.services.project_config_service import ProjectConfigService
 from app.core_business.services.project_permission_service import ProjectPermissionService
 from app.security.auth_rbac import get_current_user, require_permission, Permission
@@ -78,20 +79,6 @@ class SwimlaneTemplateCreateRequest(BaseModel):
     template_name: str = Field(..., description="模板名称")
     version: str = Field("1.0", description="版本")
     description: Optional[str] = Field(None, description="描述")
-
-
-class SwimlaneTemplateResponse(BaseModel):
-    """项目泳道模板响应"""
-    template_id: str
-    project_id: str
-    template_name: str
-    version: str
-    description: Optional[str] = None
-    is_default: bool = False
-    created_at: Optional[str] = None
-
-    class Config:
-        from_attributes = True
 
 
 def require_project_manager(project_id_param: str = "project_id"):
@@ -296,22 +283,26 @@ async def create_project_swimlane_template(
 ):
     """
     创建项目专属泳道模板
-    
+
     权限: 项目PM或全局管理员
     """
     try:
-        # 检查权限
-        has_permission = await ProjectPermissionService.can_manage_project(
-            current_user.get("user_id"), project_id
-        ) or current_user.get("role") == "admin"
-        
+        # 检查权限：PM角色或管理员均可创建
+        user_role = current_user.get("role")
+        has_permission = (
+            user_role in ("admin", "pm", "super_admin")
+            or await ProjectPermissionService.can_manage_project(
+                current_user.get("user_id"), project_id
+            )
+        )
+
         if not has_permission:
             return BaseResponse(
                 success=False,
                 code="PERMISSION_DENIED",
                 message="需要项目管理员权限"
             )
-        
+
         template = await ProjectConfigService.create_project_swimlane(
             project_id=project_id,
             template_id=request.template_id,
@@ -322,15 +313,7 @@ async def create_project_swimlane_template(
         )
         
         return BaseResponse(
-            data=SwimlaneTemplateResponse(
-                template_id=template.template_id,
-                project_id=template.project_id,
-                template_name=template.template_name,
-                version=template.version,
-                description=template.description,
-                is_default=template.is_default,
-                created_at=template.created_at.isoformat() if template.created_at else None
-            ),
+            data=SwimlaneTemplateResponse.model_validate(template),
             message="泳道模板创建成功"
         )
     except ValueError as e:
@@ -355,35 +338,14 @@ async def list_project_swimlane_templates(
     """
     from app.persistence.db_connect import db_manager
     from app.persistence.repositories.swimlane_repo import SwimlaneTemplateRepository
-    from sqlalchemy import select
-    from app.persistence.models.swimlane_model import SwimlaneTemplateModel
+    from app.presentation.schemas.swimlane import SwimlaneTemplateResponse
     
     async with db_manager.get_session_factory()() as session:
-        # 查询项目专属模板
-        result = await session.execute(
-            select(SwimlaneTemplateModel)
-            .where(
-                SwimlaneTemplateModel.project_id == project_id,
-                SwimlaneTemplateModel.is_deleted == False
-            )
-            .offset(skip)
-            .limit(limit)
-        )
-        templates = result.scalars().all()
+        repo = SwimlaneTemplateRepository()
+        templates = await repo.get_by_project_id(session, project_id)
         
         return PaginatedResponse(
-            data=[
-                SwimlaneTemplateResponse(
-                    template_id=t.template_id,
-                    project_id=t.project_id,
-                    template_name=t.template_name,
-                    version=t.version,
-                    description=t.description,
-                    is_default=t.is_default,
-                    created_at=t.created_at.isoformat() if t.created_at else None
-                )
-                for t in templates
-            ],
+            data=[SwimlaneTemplateResponse.model_validate(t) for t in templates],
             total=len(templates),
             page=skip // limit + 1,
             page_size=limit

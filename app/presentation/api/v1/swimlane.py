@@ -129,6 +129,122 @@ async def get_template(
     return BaseResponse(data=template)
 
 
+@router.put("/templates/{template_id}", response_model=BaseResponse)
+async def update_template(
+    template_id: str,
+    update_data: dict,
+    current_user: dict = Depends(get_current_user)
+):
+    """更新泳道图模板基本信息"""
+    from app.core_business.services.project_permission_service import ProjectPermissionService
+
+    user_role = current_user.get("role")
+    has_permission = user_role in ("admin", "pm", "super_admin")
+
+    if not has_permission:
+        return BaseResponse(
+            success=False,
+            code="PERMISSION_DENIED",
+            message="需要项目管理员权限"
+        )
+
+    try:
+        from app.persistence.db_connect import db_manager
+        from app.persistence.repositories.swimlane_repo import SwimlaneTemplateRepository
+        from app.persistence.models.swimlane_model import SwimlaneTemplateModel
+        from sqlalchemy import update
+        
+        async with db_manager.get_session_factory()() as session:
+            repo = SwimlaneTemplateRepository()
+            template = await repo.get_by_template_id(session, template_id)
+            if not template:
+                return BaseResponse(
+                    success=False,
+                    code="NOT_FOUND",
+                    message="模板不存在"
+                )
+            
+            update_dict = {}
+            if "template_name" in update_data:
+                update_dict["template_name"] = update_data["template_name"]
+            if "description" in update_data:
+                update_dict["description"] = update_data["description"]
+            if "version" in update_data:
+                update_dict["version"] = update_data["version"]
+            
+            if update_dict:
+                await session.execute(
+                    update(SwimlaneTemplateModel)
+                    .where(SwimlaneTemplateModel.template_id == template_id)
+                    .values(**update_dict)
+                )
+                await session.commit()
+            
+            updated = await repo.get_by_template_id(session, template_id)
+            return BaseResponse(
+                data=SwimlaneTemplateResponse.model_validate(updated),
+                message="模板更新成功"
+            )
+    except Exception as e:
+        logger.error(f"Failed to update template {template_id}: {str(e)}")
+        return BaseResponse(
+            success=False,
+            code="UPDATE_FAILED",
+            message=str(e)
+        )
+
+
+@router.delete("/templates/{template_id}", response_model=BaseResponse)
+async def delete_template(
+    template_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """删除泳道图模板（软删除）"""
+    from app.core_business.services.project_permission_service import ProjectPermissionService
+
+    user_role = current_user.get("role")
+    has_permission = user_role in ("admin", "pm", "super_admin")
+
+    if not has_permission:
+        return BaseResponse(
+            success=False,
+            code="PERMISSION_DENIED",
+            message="需要项目管理员权限"
+        )
+
+    try:
+        from app.persistence.db_connect import db_manager
+        from app.persistence.repositories.swimlane_repo import SwimlaneTemplateRepository
+        from app.persistence.models.swimlane_model import SwimlaneTemplateModel
+        from sqlalchemy import update
+        
+        async with db_manager.get_session_factory()() as session:
+            repo = SwimlaneTemplateRepository()
+            template = await repo.get_by_template_id(session, template_id)
+            if not template:
+                return BaseResponse(
+                    success=False,
+                    code="NOT_FOUND",
+                    message="模板不存在"
+                )
+            
+            await session.execute(
+                update(SwimlaneTemplateModel)
+                .where(SwimlaneTemplateModel.template_id == template_id)
+                .values(is_deleted=True)
+            )
+            await session.commit()
+            
+            return BaseResponse(message="模板删除成功")
+    except Exception as e:
+        logger.error(f"Failed to delete template {template_id}: {str(e)}")
+        return BaseResponse(
+            success=False,
+            code="DELETE_FAILED",
+            message=str(e)
+        )
+
+
 @router.get("/templates/project/{project_id}", response_model=PaginatedResponse)
 async def get_templates_by_project(
     project_id: str,
@@ -382,5 +498,321 @@ async def create_template_with_schedule(
         return BaseResponse(
             success=False,
             code="CREATE_FAILED",
+            message=str(e)
+        )
+
+
+@router.post("/templates/import", response_model=BaseResponse)
+async def import_template_full(
+    template_data: dict,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    批量创建完整泳道图模板（包含角色/阶段/分支/节点/连线）
+
+    权限：PM角色或管理员
+
+    Args:
+        template_data: {
+            "template_id": "xxx",
+            "template_name": "xxx",
+            "project_id": "xxx",
+            "version": "1.0",
+            "schedule_type": "monthly",
+            "description": "",
+            "is_default": false,
+            "roles": [{ "role_id": "...", "role_name": {"zh-CN":"...","en-US":"..."}, "order": 0 }],
+            "stages": [{ "stage_id": "...", "stage_name": {...}, "order": 0, "branches": [{...}] }],
+            "nodes": [{ "node_id":"...","role_id":"...","stage_id":"...","branch_id":"...","node_type":"task","title":{...},"order":0 }],
+            "edges": [{ "edge_id":"...","from_node_id":"...","to_node_id":"...","edge_type":"sequence" }]
+        }
+    """
+    from app.core_business.services.project_permission_service import ProjectPermissionService
+
+    try:
+        project_id = template_data.get("project_id")
+        user_role = current_user.get("role")
+        has_permission = user_role in ("admin", "pm", "super_admin")
+
+        if not has_permission and project_id:
+            has_permission = await ProjectPermissionService.can_manage_project(
+                current_user.get("user_id"), project_id
+            )
+
+        if not has_permission:
+            return BaseResponse(
+                success=False,
+                code="PERMISSION_DENIED",
+                message="需要项目管理员权限"
+            )
+
+        # 如果指定了 project_id，设置到模板上
+        if project_id:
+            template_data.setdefault("meta", {})
+            template_data["meta"]["project_id"] = project_id
+
+        template = await swimlane_service.import_template_from_json(template_data)
+
+        # 如果有 project_id，更新模板的 project_id 字段
+        if project_id:
+            from app.persistence.db_connect import db_manager
+            from sqlalchemy import update
+            from app.persistence.models.swimlane_model import SwimlaneTemplateModel
+            async with db_manager.get_session_factory()() as session:
+                await session.execute(
+                    update(SwimlaneTemplateModel)
+                    .where(SwimlaneTemplateModel.template_id == template.template_id)
+                    .values(project_id=project_id)
+                )
+                await session.commit()
+
+        return BaseResponse(
+            data=SwimlaneTemplateResponse.model_validate(template),
+            message="泳道图模板创建成功"
+        )
+    except ValueError as e:
+        return BaseResponse(
+            success=False,
+            code="ALREADY_EXISTS",
+            message=str(e)
+        )
+    except Exception as e:
+        logger.error(f"Failed to import template: {str(e)}")
+        return BaseResponse(
+            success=False,
+            code="CREATE_FAILED",
+            message=str(e)
+        )
+
+
+@router.post("/templates/draft", response_model=BaseResponse)
+async def save_template_draft(
+    template_data: dict,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    保存泳道图模板草稿（支持部分更新）
+
+    权限：PM角色或管理员
+
+    Args:
+        template_data: {
+            "template_id": "xxx",
+            "template_name": "xxx",
+            "project_id": "xxx",
+            "version": "1.0",
+            "schedule_type": "monthly",
+            "schedule_start_date": "2026-04-01",
+            "iteration_count": 12,
+            "description": "",
+            "roles": [...],
+            "stages": [...],
+            "nodes": [...],
+            "edges": [...],
+            "_action": "create" or "update"
+        }
+    """
+    from app.core_business.services.project_permission_service import ProjectPermissionService
+
+    try:
+        project_id = template_data.get("project_id")
+        user_role = current_user.get("role")
+        has_permission = user_role in ("admin", "pm", "super_admin")
+
+        if not has_permission and project_id:
+            has_permission = await ProjectPermissionService.can_manage_project(
+                current_user.get("user_id"), project_id
+            )
+
+        if not has_permission:
+            return BaseResponse(
+                success=False,
+                code="PERMISSION_DENIED",
+                message="需要项目管理员权限"
+            )
+
+        template_id = template_data.get("template_id")
+        action = template_data.get("_action", "create")
+
+        if action == "create":
+            template = await swimlane_service.import_template_from_json(template_data)
+
+            if project_id:
+                from app.persistence.db_connect import db_manager
+                from sqlalchemy import update
+                from app.persistence.models.swimlane_model import SwimlaneTemplateModel
+                async with db_manager.get_session_factory()() as session:
+                    await session.execute(
+                        update(SwimlaneTemplateModel)
+                        .where(SwimlaneTemplateModel.template_id == template.template_id)
+                        .values(project_id=project_id)
+                    )
+                    await session.commit()
+
+            return BaseResponse(
+                data=SwimlaneTemplateResponse.model_validate(template),
+                message="泳道图模板草稿保存成功"
+            )
+
+        elif action == "update":
+            from app.persistence.db_connect import db_manager
+            from app.persistence.repositories.swimlane_repo import (
+                SwimlaneRoleRepository,
+                SwimlaneStageRepository,
+                SwimlaneBranchRepository,
+                SwimlaneNodeRepository,
+                SwimlaneEdgeRepository
+            )
+            from app.persistence.models.swimlane_model import (
+                SwimlaneRoleModel, SwimlaneStageModel, SwimlaneBranchModel,
+                SwimlaneNodeModel, SwimlaneEdgeModel
+            )
+            from sqlalchemy import delete, update
+
+            async with db_manager.get_session_factory()() as session:
+                if "roles" in template_data:
+                    await session.execute(
+                        delete(SwimlaneRoleModel)
+                        .where(SwimlaneRoleModel.template_id == template_id)
+                    )
+                    for role_data in template_data["roles"]:
+                        await SwimlaneRoleRepository().create(
+                            session,
+                            role_id=role_data["role_id"],
+                            template_id=template_id,
+                            role_name=role_data["role_name"],
+                            short_name=role_data.get("short_name"),
+                            order=role_data.get("order", 0),
+                            description=role_data.get("description")
+                        )
+
+                if "stages" in template_data:
+                    await session.execute(
+                        delete(SwimlaneBranchModel)
+                        .where(SwimlaneBranchModel.template_id == template_id)
+                    )
+                    await session.execute(
+                        delete(SwimlaneStageModel)
+                        .where(SwimlaneStageModel.template_id == template_id)
+                    )
+                    stage_default_branch_map = {}  # stage_id -> default branch_id
+                    for stage_data in template_data["stages"]:
+                        stage = await SwimlaneStageRepository().create(
+                            session,
+                            stage_id=stage_data["stage_id"],
+                            template_id=template_id,
+                            stage_name=stage_data["stage_name"],
+                            order=stage_data.get("order", 0),
+                            description=stage_data.get("description")
+                        )
+                        stage_branches = stage_data.get("branches", [])
+                        if not stage_branches:
+                            # Auto-create a default branch for stages without branches
+                            default_branch_id = f"{stage.stage_id}_default"
+                            await SwimlaneBranchRepository().create(
+                                session,
+                                branch_id=default_branch_id,
+                                template_id=template_id,
+                                stage_id=stage.stage_id,
+                                branch_name={"zh-CN": "默认", "en-US": "Default"},
+                                order=0,
+                                description=None
+                            )
+                            stage_default_branch_map[stage.stage_id] = default_branch_id
+                        else:
+                            for branch_data in stage_branches:
+                                await SwimlaneBranchRepository().create(
+                                    session,
+                                    branch_id=branch_data["branch_id"],
+                                    template_id=template_id,
+                                    stage_id=stage.stage_id,
+                                    branch_name=branch_data["branch_name"],
+                                    order=branch_data.get("order", 0),
+                                    description=branch_data.get("description")
+                                )
+
+                if "nodes" in template_data:
+                    await session.execute(
+                        delete(SwimlaneNodeModel)
+                        .where(SwimlaneNodeModel.template_id == template_id)
+                    )
+                    for node_data in template_data["nodes"]:
+                        # Resolve branch_id: use provided value, else default branch for the stage
+                        raw_branch_id = node_data.get("branch_id", "")
+                        node_stage_id = node_data["stage_id"]
+                        if not raw_branch_id:
+                            resolved_branch_id = stage_default_branch_map.get(
+                                node_stage_id,
+                                f"{node_stage_id}_default"
+                            )
+                        else:
+                            resolved_branch_id = raw_branch_id
+
+                        await SwimlaneNodeRepository().create(
+                            session,
+                            node_id=node_data["node_id"],
+                            template_id=template_id,
+                            role_id=node_data["role_id"],
+                            stage_id=node_stage_id,
+                            branch_id=resolved_branch_id,
+                            order=node_data.get("order", 0),
+                            node_type=node_data.get("node_type", "task"),
+                            title=node_data.get("title", {}),
+                            description=node_data.get("description"),
+                            outputs=node_data.get("outputs", []),
+                            output_ids=node_data.get("output_ids", []),
+                            links=node_data.get("links", [])
+                        )
+
+                if "edges" in template_data:
+                    await session.execute(
+                        delete(SwimlaneEdgeModel)
+                        .where(SwimlaneEdgeModel.template_id == template_id)
+                    )
+                    for edge_data in template_data["edges"]:
+                        await SwimlaneEdgeRepository().create(
+                            session,
+                            edge_id=edge_data["edge_id"],
+                            template_id=template_id,
+                            from_node_id=edge_data["from_node_id"],
+                            to_node_id=edge_data["to_node_id"],
+                            edge_type=edge_data.get("edge_type", "sequence"),
+                            label=edge_data.get("label"),
+                            source_side=edge_data.get("source_side"),
+                            target_side=edge_data.get("target_side")
+                        )
+
+                if "template_name" in template_data or "description" in template_data:
+                    from app.persistence.models.swimlane_model import SwimlaneTemplateModel
+                    update_data = {}
+                    if "template_name" in template_data:
+                        update_data["template_name"] = template_data["template_name"]
+                    if "description" in template_data:
+                        update_data["description"] = template_data["description"]
+                    if update_data:
+                        await session.execute(
+                            update(SwimlaneTemplateModel)
+                            .where(SwimlaneTemplateModel.template_id == template_id)
+                            .values(**update_data)
+                        )
+
+                await session.commit()
+
+            return BaseResponse(
+                data={"template_id": template_id},
+                message="泳道图模板草稿更新成功"
+            )
+
+    except ValueError as e:
+        return BaseResponse(
+            success=False,
+            code="ALREADY_EXISTS",
+            message=str(e)
+        )
+    except Exception as e:
+        logger.error(f"Failed to save template draft: {str(e)}")
+        return BaseResponse(
+            success=False,
+            code="SAVE_FAILED",
             message=str(e)
         )

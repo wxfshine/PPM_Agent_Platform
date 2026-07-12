@@ -208,12 +208,12 @@ class SwimlaneTemplateRepository(BaseRepository[SwimlaneTemplateModel]):
         session: AsyncSession,
         project_id: str
     ) -> List[SwimlaneTemplateModel]:
-        """根据项目ID获取模板列表"""
+        """根据项目ID获取模板列表（包含项目专属模板和全局模板）"""
         try:
             result = await session.execute(
                 select(self.model)
                 .where(
-                    self.model.project_id == project_id,
+                    (self.model.project_id == project_id) | (self.model.project_id.is_(None)),
                     self.model.is_deleted == False
                 )
                 .order_by(self.model.created_at.desc())

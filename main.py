@@ -41,7 +41,8 @@ from app.presentation.api.v1 import (
     board_router,
     project_config_router,
     email_config_router,
-    iteration_instance_router
+    iteration_instance_router,
+    node_task_router
 )
 
 
@@ -151,6 +152,7 @@ app.include_router(board_router, prefix="/api/v1")
 app.include_router(project_config_router, prefix="/api/v1")
 app.include_router(email_config_router, prefix="/api/v1")
 app.include_router(iteration_instance_router, prefix="/api/v1")
+app.include_router(node_task_router, prefix="/api/v1")
 
 
 # 健康检查接口

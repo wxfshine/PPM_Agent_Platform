@@ -55,7 +55,10 @@ class SwimlanePermissionMapper:
             SwimlanePermission.ROLE_ASSIGN,
         },
         UserRole.PM: {
+            SwimlanePermission.TEMPLATE_CREATE,
             SwimlanePermission.TEMPLATE_READ,
+            SwimlanePermission.TEMPLATE_UPDATE,
+            SwimlanePermission.TEMPLATE_DELETE,
             SwimlanePermission.PROJECT_SWIMLANE_VIEW,
             SwimlanePermission.PROJECT_SWIMLANE_CONFIG,
             SwimlanePermission.INSTANCE_CREATE,

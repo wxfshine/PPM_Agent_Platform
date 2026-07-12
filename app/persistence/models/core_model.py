@@ -534,12 +534,6 @@ class MonthlyIterationModel(BaseModel):
         back_populates="iteration",
         cascade="all, delete-orphan"
     )
-    # 新增关系：任务实例
-    task_instances: Mapped[List["TaskInstanceModel"]] = relationship(
-        "TaskInstanceModel",
-        back_populates="iteration",
-        cascade="all, delete-orphan"
-    )
 
     def __repr__(self) -> str:
         return f"<MonthlyIterationModel(iteration_id='{self.iteration_id}', iteration_name='{self.iteration_name}')>"

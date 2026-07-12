@@ -66,44 +66,99 @@
       </el-col>
     </el-row>
 
-    <!-- 泳道图进度展示（简化版：节点状态列表） -->
+    <!-- 当前运行的泳道图 -->
+    <el-card shadow="never" class="swimlane-progress-card" v-if="currentInstance && templateId">
+      <template #header>
+        <div class="card-header">
+          <span>当前运行的泳道图</span>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <el-tag size="small" type="info">{{ currentInstance.period_label }}</el-tag>
+            <div class="legend">
+              <span class="legend-item"><span class="legend-dot" style="background: #22c55e"></span>已完成</span>
+              <span class="legend-item"><span class="legend-dot" style="background: #3b82f6"></span>进行中</span>
+              <span class="legend-item"><span class="legend-dot" style="background: #cbd5e1"></span>未开始</span>
+              <span class="legend-item"><span class="legend-dot" style="background: #ef4444"></span>已阻塞</span>
+            </div>
+          </div>
+        </div>
+      </template>
+      <SwimlaneProgressDiagram
+        :project-id="projectId"
+        :template-id="templateId"
+        :node-progress="nodeProgress"
+      />
+    </el-card>
+
+    <!-- 泳道图节点进度（表格详情） -->
     <el-card shadow="never" class="progress-card" v-if="currentInstance">
       <template #header>
         <div class="card-header">
           <span>泳道图节点进度</span>
-          <el-tag size="small" type="info">{{ currentInstance.period_label }}</el-tag>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <el-tag size="small" type="info">{{ currentInstance.period_label }}</el-tag>
+            <el-button v-if="canEdit" size="small" type="success" @click="loadNodeProgress" :loading="nodeProgressLoading">
+              刷新进度
+            </el-button>
+            <el-button v-if="canEdit" size="small" type="warning" @click="showAutoMatchDialog">
+              自动匹配邮件
+            </el-button>
+          </div>
         </div>
       </template>
-      <div v-if="nodeInstances.length === 0" class="empty-text">
-        暂无节点实例数据，请先在"迭代计划配置"中配置并生成迭代。
+      <div v-if="nodeProgress.length === 0" class="empty-text">
+        暂无节点进度数据。请先在"泳道图模板配置"中为节点添加任务配置，然后同步邮件并自动匹配。
       </div>
-      <el-table v-else :data="nodeInstances" style="width: 100%">
-        <el-table-column prop="node_name" label="节点名称" />
-        <el-table-column prop="role_name" label="负责角色" />
-        <el-table-column prop="stage_name" label="所属阶段" />
-        <el-table-column prop="status" label="状态">
-          <template #default="scope">
-            <el-tag :type="getNodeStatusType(scope.row.status)">
-              {{ getNodeStatusText(scope.row.status) }}
+      <el-table v-else :data="nodeProgress" style="width: 100%">
+        <el-table-column label="节点名称" min-width="180">
+          <template #default="{ row }">
+            {{ getNodeTitleText(row.node_title) || row.node_id }}
+          </template>
+        </el-table-column>
+        <el-table-column label="所属角色" prop="role_id" width="120" />
+        <el-table-column label="所属阶段" prop="stage_id" width="120" />
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag :type="getNodeStatusType(row.status)" size="small">
+              {{ getNodeStatusText(row.status) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="actual_start_time" label="实际开始">
-          <template #default="scope">
-            {{ formatDate(scope.row.actual_start_time) }}
+        <el-table-column label="任务进度" width="120">
+          <template #default="{ row }">
+            <span>{{ row.completed_tasks }}/{{ row.total_tasks }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="actual_end_time" label="实际结束">
-          <template #default="scope">
-            {{ formatDate(scope.row.actual_end_time) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="completed_count" label="进度">
-          <template #default="scope">
+        <el-table-column label="完成率" width="180">
+          <template #default="{ row }">
             <el-progress
-              :percentage="scope.row.total_count > 0 ? Math.round((scope.row.completed_count / scope.row.total_count) * 100) : 0"
-              :status="scope.row.completed_count >= scope.row.total_count ? 'success' : ''"
+              :percentage="row.progress_percentage"
+              :status="row.progress_percentage === 100 ? 'success' : ''"
             />
+          </template>
+        </el-table-column>
+        <el-table-column label="任务详情" min-width="200">
+          <template #default="{ row }">
+            <div v-if="row.tasks && row.tasks.length > 0" class="task-detail">
+              <div v-for="task in row.tasks" :key="task.instance_id" class="task-item">
+                <el-tag :type="getTaskStatusType(task.status)" size="small">
+                  {{ getTaskStatusText(task.status) }}
+                </el-tag>
+                <span class="task-name">{{ task.task_name }}</span>
+                <span v-if="task.actual_end_date" class="task-date">
+                  {{ formatDate(task.actual_end_date) }}
+                </span>
+                <el-button
+                  v-if="canEdit && task.status !== 'completed'"
+                  size="small"
+                  text
+                  type="success"
+                  @click="markTaskComplete(task)"
+                >
+                  标记完成
+                </el-button>
+              </div>
+            </div>
+            <span v-else class="empty-text">无任务</span>
           </template>
         </el-table-column>
       </el-table>
@@ -144,6 +199,25 @@
         @current-change="loadEmails"
       />
     </el-card>
+
+    <!-- 自动匹配对话框 -->
+    <el-dialog v-model="autoMatchDialogVisible" title="自动匹配邮件并更新任务状态" width="500px">
+      <el-alert
+        title="将根据已配置的任务规则，从已采集的邮件中自动匹配并更新任务状态"
+        type="info"
+        :closable="false"
+        style="margin-bottom: 16px"
+      />
+      <p v-if="currentInstance">
+        当前迭代：<el-tag size="small">{{ currentInstance.period_label }}</el-tag>
+      </p>
+      <template #footer>
+        <el-button @click="autoMatchDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="autoMatchLoading" @click="handleAutoMatch">
+          开始匹配
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -152,6 +226,7 @@ import { ref, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import axios from 'axios'
+import SwimlaneProgressDiagram from './SwimlaneProgressDiagram.vue'
 
 const props = defineProps({
   projectId: {
@@ -172,12 +247,17 @@ const iterationInstances = ref([])
 const selectedInstanceId = ref('')
 const currentInstance = ref(null)
 const nodeInstances = ref([])
+const nodeProgress = ref([])
+const nodeProgressLoading = ref(false)
 const emails = ref([])
 const emailStats = ref({ total: 0, newCount: 0 })
 const loading = ref(false)
 const autoCreating = ref(false)
 const currentPage = ref(1)
 const pageSize = ref(20)
+
+const autoMatchDialogVisible = ref(false)
+const autoMatchLoading = ref(false)
 
 // 加载迭代实例列表
 const loadIterationInstances = async () => {
@@ -212,14 +292,121 @@ const handleInstanceChange = async (instanceId) => {
     return
   }
   currentInstance.value = iterationInstances.value.find(i => i.instance_id === instanceId) || null
-  await loadNodeInstances(instanceId)
+  await loadNodeProgress()
   await loadEmails()
 }
 
-// 加载节点实例（简化：目前展示为空，后续可从后端获取）
-const loadNodeInstances = async (instanceId) => {
-  // TODO: 实现节点实例查询API
-  nodeInstances.value = []
+// 加载节点进度
+const loadNodeProgress = async () => {
+  if (!currentInstance.value || !props.templateId) {
+    nodeProgress.value = []
+    return
+  }
+  nodeProgressLoading.value = true
+  try {
+    const response = await axios.get(
+      `/api/v1/node-tasks/progress/${currentInstance.value.instance_id}/${props.templateId}`
+    )
+    if (response.data.success) {
+      nodeProgress.value = response.data.data || []
+    } else {
+      nodeProgress.value = []
+    }
+  } catch (error) {
+    console.error('加载节点进度失败:', error)
+    nodeProgress.value = []
+  } finally {
+    nodeProgressLoading.value = false
+  }
+}
+
+// 获取节点标题文本
+const getNodeTitleText = (title) => {
+  if (!title) return ''
+  if (typeof title === 'object') {
+    return title['zh-CN'] || title['zh_CN'] || title['en-US'] || ''
+  }
+  if (typeof title === 'string') {
+    try {
+      const parsed = JSON.parse(title)
+      return parsed['zh-CN'] || parsed['zh_CN'] || parsed['en-US'] || ''
+    } catch {
+      return title
+    }
+  }
+  return ''
+}
+
+// 任务状态相关
+const getTaskStatusType = (status) => {
+  const map = {
+    pending: 'info',
+    in_progress: 'warning',
+    completed: 'success',
+    blocked: 'danger',
+    cancelled: 'info'
+  }
+  return map[status] || 'info'
+}
+
+const getTaskStatusText = (status) => {
+  const map = {
+    pending: '待处理',
+    in_progress: '进行中',
+    completed: '已完成',
+    blocked: '已阻塞',
+    cancelled: '已取消'
+  }
+  return map[status] || status
+}
+
+// 标记任务完成
+const markTaskComplete = async (task) => {
+  try {
+    const response = await axios.put(
+      `/api/v1/node-tasks/instances/${task.instance_id}/status`,
+      { status: 'completed' }
+    )
+    if (response.data.success) {
+      ElMessage.success('任务已标记为完成')
+      await loadNodeProgress()
+    } else {
+      ElMessage.error(response.data.message || '更新失败')
+    }
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '更新失败')
+  }
+}
+
+// 自动匹配对话框
+const showAutoMatchDialog = () => {
+  autoMatchDialogVisible.value = true
+}
+
+const handleAutoMatch = async () => {
+  autoMatchLoading.value = true
+  try {
+    const params = {}
+    if (currentInstance.value) {
+      params.iteration_id = currentInstance.value.instance_id
+    }
+    const response = await axios.post(
+      `/api/v1/node-tasks/auto-match/${props.projectId}`,
+      null,
+      { params }
+    )
+    if (response.data.success) {
+      ElMessage.success(response.data.message)
+      autoMatchDialogVisible.value = false
+      await loadNodeProgress()
+    } else {
+      ElMessage.error(response.data.message)
+    }
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '自动匹配失败')
+  } finally {
+    autoMatchLoading.value = false
+  }
 }
 
 // 加载邮件
@@ -376,8 +563,30 @@ onMounted(() => {
   color: #303133;
 }
 .progress-card,
-.email-card {
+.email-card,
+.swimlane-progress-card {
   margin-bottom: 16px;
+}
+
+.legend {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+  color: #606266;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
 }
 .card-header {
   display: flex;
@@ -388,5 +597,33 @@ onMounted(() => {
   text-align: center;
   color: #909399;
   padding: 40px 0;
+}
+
+.task-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.task-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.task-item:last-child {
+  border-bottom: none;
+}
+
+.task-name {
+  font-size: 13px;
+  color: #303133;
+}
+
+.task-date {
+  font-size: 12px;
+  color: #909399;
 }
 </style>

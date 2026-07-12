@@ -17,7 +17,7 @@ class SwimlaneTemplateModel(BaseModel):
     泳道图模板模型
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         template_id: 模板唯一标识（业务主键）
         template_name: 模板名称（多语言JSON）
         version: 版本号
@@ -33,11 +33,8 @@ class SwimlaneTemplateModel(BaseModel):
     
     __tablename__ = "swimlane_template"
     
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
-    
     # 基本信息
-    template_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="模板ID")
+    template_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="模板ID")
     template_name: Mapped[str] = mapped_column(String(100), nullable=False, comment="模板名称")
     version: Mapped[str] = mapped_column(String(20), nullable=False, comment="版本号")
     description: Mapped[Optional[str]] = mapped_column(Text, comment="描述")
@@ -151,7 +148,7 @@ class ProjectSwimlaneModel(BaseModel):
     项目泳道图关联模型
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         project_id: 项目ID
         template_id: 模板ID
         version: 版本号
@@ -159,9 +156,6 @@ class ProjectSwimlaneModel(BaseModel):
     """
     
     __tablename__ = "project_swimlane"
-    
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
     
     # 关联信息
     project_id: Mapped[str] = mapped_column(
@@ -200,7 +194,7 @@ class SwimlaneRoleModel(BaseModel):
     泳道图角色模型（水平泳道）
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         role_id: 角色唯一标识
         template_id: 所属模板ID
         role_name: 角色名称（多语言JSON）
@@ -209,11 +203,8 @@ class SwimlaneRoleModel(BaseModel):
     
     __tablename__ = "swimlane_role"
     
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
-    
     # 基本信息
-    role_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="角色ID")
+    role_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="角色ID")
     template_id: Mapped[str] = mapped_column(
         String(50), 
         ForeignKey("swimlane_template.template_id"), 
@@ -245,7 +236,7 @@ class SwimlaneStageModel(BaseModel):
     泳道图阶段模型（垂直泳道）
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         stage_id: 阶段唯一标识
         template_id: 所属模板ID
         stage_name: 阶段名称（多语言JSON）
@@ -254,11 +245,8 @@ class SwimlaneStageModel(BaseModel):
     
     __tablename__ = "swimlane_stage"
     
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
-    
     # 基本信息
-    stage_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="阶段ID")
+    stage_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="阶段ID")
     template_id: Mapped[str] = mapped_column(
         String(50), 
         ForeignKey("swimlane_template.template_id"), 
@@ -290,7 +278,7 @@ class SwimlaneBranchModel(BaseModel):
     泳道图分支模型（阶段内的子分区）
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         branch_id: 分支唯一标识
         template_id: 所属模板ID
         stage_id: 所属阶段ID
@@ -299,12 +287,9 @@ class SwimlaneBranchModel(BaseModel):
     """
     
     __tablename__ = "swimlane_branch"
-    
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
 
     # 基本信息
-    branch_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="分支ID")
+    branch_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="分支ID")
     
     # 新增：所属泳道图模板ID
     template_id: Mapped[str] = mapped_column(
@@ -346,7 +331,7 @@ class SwimlaneNodeModel(BaseModel):
     泳道图节点模型
 
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         node_id: 节点唯一标识
         template_id: 所属模板ID
         role_id: 所属角色ID
@@ -361,11 +346,8 @@ class SwimlaneNodeModel(BaseModel):
 
     __tablename__ = "swimlane_node"
 
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
-    
     # 基本信息
-    node_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="节点ID")
+    node_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="节点ID")
     template_id: Mapped[str] = mapped_column(
         String(50), 
         ForeignKey("swimlane_template.template_id"), 
@@ -468,7 +450,7 @@ class SwimlaneEdgeModel(BaseModel):
     泳道图边模型（节点连接关系）
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         edge_id: 边唯一标识
         template_id: 所属模板ID
         from_node_id: 起始节点ID
@@ -481,11 +463,8 @@ class SwimlaneEdgeModel(BaseModel):
     
     __tablename__ = "swimlane_edge"
     
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
-    
     # 基本信息
-    edge_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="边ID")
+    edge_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="边ID")
     template_id: Mapped[str] = mapped_column(
         String(50), 
         ForeignKey("swimlane_template.template_id"), 
@@ -530,7 +509,7 @@ class SwimlaneArtifactModel(BaseModel):
     泳道图产出物模型
     
     属性:
-        id: 主键ID（UUID字符串）
+        id: 主键ID（自增整数）
         artifact_id: 产出物唯一标识
         template_id: 所属模板ID
         artifact_name: 产出物名称（多语言JSON）
@@ -539,11 +518,8 @@ class SwimlaneArtifactModel(BaseModel):
     
     __tablename__ = "swimlane_artifact"
     
-    # 覆盖id字段为String类型
-    id: Mapped[str] = mapped_column(String(50), primary_key=True, comment="主键ID")
-    
     # 基本信息
-    artifact_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, primary_key=True, comment="产出物ID")
+    artifact_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True, comment="产出物ID")
     template_id: Mapped[str] = mapped_column(
         String(50), 
         ForeignKey("swimlane_template.template_id"), 
