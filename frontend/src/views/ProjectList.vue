@@ -149,7 +149,7 @@ import {
   Calendar
 } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -167,7 +167,7 @@ const filterStatus = ref('')
 const fetchProjects = async () => {
   loading.value = true
   try {
-    const response = await axios.get('/api/v1/projects', {
+    const response = await axios.get('/projects', {
       params: {
         skip: (currentPage.value - 1) * pageSize.value,
         limit: pageSize.value,

@@ -90,7 +90,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import axios from 'axios'
+import axios from '../api/axios'
 import SwimlaneWizard from './SwimlaneWizard.vue'
 import NodeTaskConfig from './NodeTaskConfig.vue'
 
@@ -180,8 +180,8 @@ const openNodeTaskConfig = async (template) => {
   // 先加载模板节点和迭代，再打开抽屉
   try {
     const [nodesRes, iterRes] = await Promise.all([
-      axios.get(`/api/v1/swimlane/public/templates/${template.template_id}`),
-      axios.get(`/api/v1/iteration-instances/by-template/${template.template_id}`)
+      axios.get(`/swimlane/public/templates/${template.template_id}`),
+      axios.get(`/iteration-instances/by-template/${template.template_id}`)
     ])
     if (nodesRes.data.success || nodesRes.data.data) {
       templateNodes.value = nodesRes.data.data?.nodes || []
@@ -214,7 +214,7 @@ const handleScheduleSubmit = async () => {
       scheduleSubmitting.value = true
       try {
         const response = await axios.put(
-          `/api/v1/swimlane/templates/${editingTemplate.value.template_id}/schedule`,
+          `/swimlane/templates/${editingTemplate.value.template_id}/schedule`,
           scheduleForm.value
         )
         
@@ -246,7 +246,7 @@ const deleteTemplate = async (template) => {
       }
     )
     
-    const response = await axios.delete(`/api/v1/swimlane/templates/${template.template_id}`)
+    const response = await axios.delete(`/swimlane/templates/${template.template_id}`)
     
     if (response.data.success) {
       ElMessage.success('模板删除成功')

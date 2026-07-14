@@ -526,7 +526,7 @@
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Plus, Delete, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -956,7 +956,7 @@ const saveDraft = async (stepName = '') => {
   isSavingDraft.value = true
   try {
     const payload = buildDraftPayload()
-    const response = await axios.post('/api/v1/swimlane/templates/draft', payload)
+    const response = await axios.post('/swimlane/templates/draft', payload)
     if (response.data.success) {
       draftTemplateId.value = response.data.data?.template_id || payload.template_id
       if (stepName) {
@@ -1254,7 +1254,7 @@ const handleCreate = async () => {
       }))
     }
 
-    const response = await axios.post('/api/v1/swimlane/templates/draft', {
+    const response = await axios.post('/swimlane/templates/draft', {
       ...payload,
       _action: draftTemplateId.value ? 'update' : 'create'
     })
@@ -1321,7 +1321,7 @@ const initWizard = async () => {
 
 const loadTemplateForEdit = async (templateId) => {
   try {
-    const response = await axios.get(`/api/v1/swimlane/templates/${templateId}`)
+    const response = await axios.get(`/swimlane/templates/${templateId}`)
     if (response.data.success) {
       const data = response.data.data
       draftTemplateId.value = templateId

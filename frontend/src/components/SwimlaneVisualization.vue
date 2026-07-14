@@ -327,7 +327,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { FullScreen, Refresh, CircleClose, Download, ArrowDown } from '@element-plus/icons-vue'
-import axios from 'axios'
+import axios from '../api/axios'
 import NodeTaskConfig from './NodeTaskConfig.vue'
 import { useThemeStore } from '../stores/theme'
 
@@ -411,7 +411,7 @@ const loadData = async () => {
   
   try {
     if (props.templateId) {
-      const templateRes = await axios.get(`/api/v1/swimlane/templates/${props.templateId}`)
+      const templateRes = await axios.get(`/swimlane/templates/${props.templateId}`)
       if (templateRes.data.success) {
         templateData.value = templateRes.data.data
       } else {
@@ -419,13 +419,13 @@ const loadData = async () => {
       }
     } else {
       const templateListRes = await axios.get(
-        `/api/v1/project-config/${props.projectId}/swimlane-templates`
+        `/project-config/${props.projectId}/swimlane-templates`
       )
       
       if (templateListRes.data.success && templateListRes.data.data.length > 0) {
         const templateId = templateListRes.data.data[0].template_id
         
-        const templateRes = await axios.get(`/api/v1/swimlane/templates/${templateId}`)
+        const templateRes = await axios.get(`/swimlane/templates/${templateId}`)
         if (templateRes.data.success) {
           templateData.value = templateRes.data.data
         } else {
@@ -437,7 +437,7 @@ const loadData = async () => {
     }
     
     if (props.templateId) {
-      const configRes = await axios.get(`/api/v1/node-tasks/by-template/${props.templateId}`)
+      const configRes = await axios.get(`/node-tasks/by-template/${props.templateId}`)
       if (configRes.data.success) {
         taskConfigs.value = configRes.data.data || []
       }
@@ -638,23 +638,53 @@ const layout = computed(() => {
     })
   })
   
-  // 计算边布局 - 使用正交路径
+  // 计算边布局 - 优化的正交路径算法
   const edgeLayouts = []
-  const occupiedHorizY = new Map() // 记录已占用的水平线位置
+  const occupiedHorizY = new Map()
+  const occupiedVertX = new Map()
 
-  // 检查水平线是否与节点碰撞 - 与 swimlane_viewer.html 一致
-  const horizLineHitsNode = (y, x1, x2) => {
+  // 检查水平线是否与节点碰撞（增强版：检查更精确的碰撞区域）
+  const horizLineHitsNode = (y, x1, x2, excludeNodes = []) => {
     const minX = Math.min(x1, x2)
     const maxX = Math.max(x1, x2)
-    return nodeLayouts.some(r => y > r.y && y < r.y + r.height && minX < r.x + r.width && maxX > r.x)
+    return nodeLayouts.some(node => {
+      if (excludeNodes.includes(node.id)) return false
+      const nodeTop = node.y
+      const nodeBottom = node.y + node.height
+      const nodeLeft = node.x
+      const nodeRight = node.x + node.width
+      return y >= nodeTop - 4 && y <= nodeBottom + 4 && minX <= nodeRight + 4 && maxX >= nodeLeft - 4
+    })
   }
 
-  // 检查水平线是否被占用
-  const isHorizYOccupied = (y, startX, endX) => {
+  // 检查垂直线是否与节点碰撞
+  const vertLineHitsNode = (x, y1, y2, excludeNodes = []) => {
+    const minY = Math.min(y1, y2)
+    const maxY = Math.max(y1, y2)
+    return nodeLayouts.some(node => {
+      if (excludeNodes.includes(node.id)) return false
+      const nodeTop = node.y
+      const nodeBottom = node.y + node.height
+      const nodeLeft = node.x
+      const nodeRight = node.x + node.width
+      return x >= nodeLeft - 4 && x <= nodeRight + 4 && minY <= nodeBottom + 4 && maxY >= nodeTop - 4
+    })
+  }
+
+  // 检查水平线是否被占用（包括其他边和节点）
+  const isHorizYOccupied = (y, startX, endX, excludeNodes = []) => {
     const minGap = 12
     const entries = occupiedHorizY.get(Math.round(y)) || []
     const edgeOverlap = entries.some(([s, e]) => !(endX + minGap < s || startX - minGap > e))
-    return edgeOverlap || horizLineHitsNode(y, startX, endX)
+    return edgeOverlap || horizLineHitsNode(y, startX, endX, excludeNodes)
+  }
+
+  // 检查垂直线是否被占用
+  const isVertXOccupied = (x, startY, endY, excludeNodes = []) => {
+    const minGap = 12
+    const entries = occupiedVertX.get(Math.round(x)) || []
+    const edgeOverlap = entries.some(([s, e]) => !(endY + minGap < s || startY - minGap > e))
+    return edgeOverlap || vertLineHitsNode(x, startY, endY, excludeNodes)
   }
 
   // 占用水平线位置
@@ -664,13 +694,23 @@ const layout = computed(() => {
     occupiedHorizY.get(key).push([Math.min(startX, endX), Math.max(startX, endX)])
   }
 
-  // 寻找清晰的水平线位置
-  const findClearHorizY = (preferredY, startX, endX) => {
+  // 占用垂直线位置
+  const occupyVertX = (x, startY, endY) => {
+    const key = Math.round(x)
+    if (!occupiedVertX.has(key)) occupiedVertX.set(key, [])
+    occupiedVertX.get(key).push([Math.min(startY, endY), Math.max(startY, endY)])
+  }
+
+  // 寻找清晰的水平线位置（增强版：更大的搜索范围）
+  const findClearHorizY = (preferredY, startX, endX, excludeNodes = []) => {
     let y = preferredY
-    for (let step = 0; step < 30; step++) {
-      const candidates = [preferredY + step * 7, preferredY - step * 7]
+    for (let step = 0; step < 50; step++) {
+      const candidates = [preferredY + step * 6, preferredY - step * 6]
       for (const c of candidates) {
-        if (!isHorizYOccupied(c, startX, endX)) { y = c; break }
+        if (c >= STAGE_HEADER_HEIGHT && !isHorizYOccupied(c, startX, endX, excludeNodes)) {
+          y = c
+          break
+        }
       }
       if (y !== preferredY) break
     }
@@ -678,71 +718,165 @@ const layout = computed(() => {
     return y
   }
 
-  // 获取连接点 - 与 swimlane_viewer.html 完全一致
+  // 寻找清晰的垂直线位置
+  const findClearVertX = (preferredX, startY, endY, excludeNodes = []) => {
+    let x = preferredX
+    for (let step = 0; step < 50; step++) {
+      const candidates = [preferredX + step * 6, preferredX - step * 6]
+      for (const c of candidates) {
+        if (!isVertXOccupied(c, startY, endY, excludeNodes)) {
+          x = c
+          break
+        }
+      }
+      if (x !== preferredX) break
+    }
+    occupyVertX(x, startY, endY)
+    return x
+  }
+
+  // 节点各边占用计数器
+  const nodeEdgeUsage = new Map()
+  const getEdgeUsage = (nodeId, side) => nodeEdgeUsage.get(`${nodeId}::${side}`) || 0
+  const incrementEdgeUsage = (nodeId, side) => {
+    nodeEdgeUsage.set(`${nodeId}::${side}`, getEdgeUsage(nodeId, side) + 1)
+  }
+
+  // 获取连接点（智能版：优先选择空闲边，确保箭头垂直于目标节点）
   const getConnectionPoint = (node, edgeType, isSource, targetNode, specifiedSide) => {
     const nodeType = node.type
     const isDecision = nodeType === 'decision'
 
-    if (specifiedSide) {
-      if (specifiedSide === 'right') return { x: node.x + node.width, y: node.centerY, side: 'right' }
-      if (specifiedSide === 'left') return { x: node.x, y: node.centerY, side: 'left' }
-      if (specifiedSide === 'top') return { x: node.centerX, y: node.y, side: 'top' }
-      if (specifiedSide === 'bottom') return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
+    // 辅助函数：返回指定边的连接点
+    const getPointForSide = (side) => {
+      if (side === 'right') return { x: node.x + node.width, y: node.centerY, side: 'right' }
+      if (side === 'left') return { x: node.x, y: node.centerY, side: 'left' }
+      if (side === 'top') return { x: node.centerX, y: node.y, side: 'top' }
+      if (side === 'bottom') return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
+      return { x: node.centerX, y: node.y, side: 'top' }
     }
 
+    // 如果指定了边，直接使用并记录占用
+    if (specifiedSide) {
+      incrementEdgeUsage(node.id, specifiedSide)
+      return getPointForSide(specifiedSide)
+    }
+
+    // 决策节点特殊处理
     if (isDecision && isSource) {
       if (edgeType === 'feedback') {
-        if (targetNode && targetNode.centerX < node.centerX) return { x: node.x, y: node.centerY, side: 'left' }
-        if (targetNode && targetNode.centerX > node.centerX) return { x: node.x + node.width, y: node.centerY, side: 'right' }
-        return { x: node.x, y: node.centerY, side: 'left' }
+        const side = targetNode && targetNode.centerX > node.centerX ? 'right' : 'left'
+        incrementEdgeUsage(node.id, side)
+        return getPointForSide(side)
       }
-      return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
+      incrementEdgeUsage(node.id, 'bottom')
+      return getPointForSide('bottom')
     }
 
-    if (isSource) {
-      if (targetNode) {
-        const dx = targetNode.centerX - node.centerX
-        if (dx < -80) return { x: node.x, y: node.centerY, side: 'left' }
-        if (dx > 80) return { x: node.x + node.width, y: node.centerY, side: 'right' }
-      }
-      return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
-    }
-
+    // 根据目标位置确定各边的优先级（优先考虑箭头垂直于目标节点）
+    let sidePriority = []
     if (targetNode) {
       const dx = targetNode.centerX - node.centerX
-      if (dx < -60) return { x: node.x, y: node.centerY, side: 'left' }
-      if (dx > 60) return { x: node.x + node.width, y: node.centerY, side: 'right' }
+      const dy = targetNode.centerY - node.centerY
+      const absDx = Math.abs(dx)
+      const absDy = Math.abs(dy)
+
+      if (absDx > absDy * 1.2) {
+        // 目标在水平方向，优先选左右边，箭头垂直进入
+        if (dx > 0) {
+          sidePriority = ['right', 'top', 'bottom', 'left']
+        } else {
+          sidePriority = ['left', 'top', 'bottom', 'right']
+        }
+      } else if (absDy > absDx * 1.2) {
+        // 目标在垂直方向，优先选上下边，箭头垂直进入
+        if (dy > 0) {
+          sidePriority = ['bottom', 'left', 'right', 'top']
+        } else {
+          sidePriority = ['top', 'left', 'right', 'bottom']
+        }
+      } else {
+        // 斜向，根据主导方向判断
+        if (absDx > absDy) {
+          sidePriority = dx > 0
+            ? ['right', 'bottom', 'top', 'left']
+            : ['left', 'bottom', 'top', 'right']
+        } else {
+          sidePriority = dy > 0
+            ? ['bottom', 'right', 'left', 'top']
+            : ['top', 'right', 'left', 'bottom']
+        }
+      }
+    } else {
+      // 无目标节点时按默认优先级
+      sidePriority = isSource
+        ? ['bottom', 'right', 'left', 'top']
+        : ['top', 'left', 'right', 'bottom']
     }
-    return { x: node.centerX, y: node.y, side: 'top' }
+
+    // 优先选择使用次数最少的边
+    const bestSide = sidePriority.sort((a, b) => getEdgeUsage(node.id, a) - getEdgeUsage(node.id, b))[0]
+    incrementEdgeUsage(node.id, bestSide)
+    return getPointForSide(bestSide)
   }
 
-  // 构建路径 - 与 swimlane_viewer.html 完全一致
-  const buildPath = (start, end) => {
-    const sameX = Math.abs(start.x - end.x) < 5
+  // 构建路径（智能版：优先2段L形，必要时3段）
+  const buildPath = (start, end, fromNode, toNode) => {
+    const excludeNodes = [fromNode.id, toNode.id]
 
-    if (sameX && (end.side === 'top' || end.side === 'bottom')) {
-      return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}`, mx: start.x, my: (start.y + end.y) / 2 }
+    // 方案0: 直接直线（1段）
+    const sameX = Math.abs(start.x - end.x) < 3
+    const sameY = Math.abs(start.y - end.y) < 3
+    if (sameX && !vertLineHitsNode(start.x, start.y, end.y, excludeNodes)) {
+      return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}` }
     }
-
-    if (start.side === 'bottom' && end.side === 'left' && start.x < end.x) {
-      const horY = findClearHorizY(end.y, start.x, end.x)
-      return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY}`, mx: (start.x + end.x) / 2, my: horY }
-    }
-    if (start.side === 'bottom' && end.side === 'right' && start.x > end.x) {
-      const horY = findClearHorizY(end.y, start.x, end.x)
-      return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY}`, mx: (start.x + end.x) / 2, my: horY }
-    }
-    if (start.side === 'bottom' && end.side === 'left') {
-      const horY = findClearHorizY(end.y, start.x, end.x)
-      return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}`, mx: (start.x + end.x) / 2, my: horY }
-    }
-    if (start.side === 'bottom' && end.side === 'right') {
-      const horY = findClearHorizY(end.y, start.x, end.x)
-      return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}`, mx: (start.x + end.x) / 2, my: horY }
+    if (sameY && !horizLineHitsNode(start.y, start.x, end.x, excludeNodes)) {
+      return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}` }
     }
 
-    const horY = findClearHorizY((start.y + end.y) / 2, start.x, end.x)
-    return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}`, mx: (start.x + end.x) / 2, my: horY }
+    // 方案1: L形路径 - 转折点在 (start.x, end.y)
+    // 即: 从start垂直走到end.y，再水平走到end
+    const tryPath1 = () => {
+      const v1 = Math.min(start.y, end.y), v2 = Math.max(start.y, end.y)
+      const h1 = Math.min(start.x, end.x), h2 = Math.max(start.x, end.x)
+      // 垂直段在start.x，从start.y到end.y
+      // 水平段在end.y，从start.x到end.x
+      const vertClear = !vertLineHitsNode(start.x, v1, v2, excludeNodes) && !isVertXOccupied(start.x, v1, v2, excludeNodes)
+      const horizClear = !horizLineHitsNode(end.y, h1, h2, excludeNodes) && !isHorizYOccupied(end.y, h1, h2, excludeNodes)
+      if (vertClear && horizClear) {
+        occupyVertX(start.x, v1, v2)
+        occupyHorizY(end.y, h1, h2)
+        return { d: `M ${start.x} ${start.y} L ${start.x} ${end.y} L ${end.x} ${end.y}` }
+      }
+      return null
+    }
+
+    // 方案2: L形路径 - 转折点在 (end.x, start.y)
+    // 即: 从start水平走到end.x，再垂直走到end
+    const tryPath2 = () => {
+      const v1 = Math.min(start.y, end.y), v2 = Math.max(start.y, end.y)
+      const h1 = Math.min(start.x, end.x), h2 = Math.max(start.x, end.x)
+      // 水平段在start.y，从start.x到end.x
+      // 垂直段在end.x，从start.y到end.y
+      const horizClear = !horizLineHitsNode(start.y, h1, h2, excludeNodes) && !isHorizYOccupied(start.y, h1, h2, excludeNodes)
+      const vertClear = !vertLineHitsNode(end.x, v1, v2, excludeNodes) && !isVertXOccupied(end.x, v1, v2, excludeNodes)
+      if (horizClear && vertClear) {
+        occupyHorizY(start.y, h1, h2)
+        occupyVertX(end.x, v1, v2)
+        return { d: `M ${start.x} ${start.y} L ${end.x} ${start.y} L ${end.x} ${end.y}` }
+      }
+      return null
+    }
+
+    // 优先尝试L形（2段），两种方案都试一下
+    const path1 = tryPath1()
+    if (path1) return path1
+    const path2 = tryPath2()
+    if (path2) return path2
+
+    // Fallback: 3段路径（找清晰的中转线）
+    const midY = findClearHorizY((start.y + end.y) / 2, start.x, end.x, excludeNodes)
+    return { d: `M ${start.x} ${start.y} L ${start.x} ${midY} L ${end.x} ${midY} L ${end.x} ${end.y}` }
   }
 
   // 渲染边 - 参考 swimlane_viewer.html 实现
@@ -793,7 +927,7 @@ const layout = computed(() => {
 
     const start = getConnectionPoint(fromNode, edgeType, true, toNode, edge.source_side || edge.sourceSide)
     const end = getConnectionPoint(toNode, edgeType, false, fromNode, edge.target_side || edge.targetSide)
-    const { d: path, mx, my } = buildPath(start, end)
+    const { d: path, mx, my } = buildPath(start, end, fromNode, toNode)
 
     edgeLayouts.push({
       id: edge.edge_id || edge.id || `edge-${fromId}-${toId}`,

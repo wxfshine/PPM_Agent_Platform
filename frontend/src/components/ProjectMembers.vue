@@ -129,7 +129,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const props = defineProps({
   projectId: String,
@@ -154,7 +154,7 @@ const memberForm = ref({
 // 加载成员列表
 const loadMembers = async () => {
   try {
-    const response = await axios.get(`/api/v1/projects/${props.projectId}/members`)
+    const response = await axios.get(`/projects/${props.projectId}/members`)
     if (response.data.success) {
       members.value = response.data.data || []
     }
@@ -166,7 +166,7 @@ const loadMembers = async () => {
 // 加载PM列表
 const loadManagers = async () => {
   try {
-    const response = await axios.get(`/api/v1/projects/${props.projectId}/managers`)
+    const response = await axios.get(`/projects/${props.projectId}/managers`)
     if (response.data.success) {
       managers.value = response.data.data || []
     }
@@ -190,7 +190,7 @@ const showAddMemberDialog = () => {
 // 添加PM
 const addManager = async () => {
   try {
-    await axios.post(`/api/v1/projects/${props.projectId}/managers`, pmForm.value)
+    await axios.post(`/projects/${props.projectId}/managers`, pmForm.value)
     ElMessage.success('指派成功')
     pmDialogVisible.value = false
     await loadManagers()
@@ -202,7 +202,7 @@ const addManager = async () => {
 // 添加成员
 const addMember = async () => {
   try {
-    await axios.post(`/api/v1/projects/${props.projectId}/members`, memberForm.value)
+    await axios.post(`/projects/${props.projectId}/members`, memberForm.value)
     ElMessage.success('添加成功')
     memberDialogVisible.value = false
     await loadMembers()
@@ -217,7 +217,7 @@ const removeManager = async (row) => {
     await ElMessageBox.confirm('确定要移除该PM吗？', '提示', {
       type: 'warning'
     })
-    await axios.delete(`/api/v1/projects/${props.projectId}/managers/${row.user_id}`)
+    await axios.delete(`/projects/${props.projectId}/managers/${row.user_id}`)
     ElMessage.success('移除成功')
     await loadManagers()
   } catch (error) {
@@ -233,7 +233,7 @@ const removeMember = async (row) => {
     await ElMessageBox.confirm('确定要移除该成员吗？', '提示', {
       type: 'warning'
     })
-    await axios.delete(`/api/v1/projects/${props.projectId}/members/${row.user_id}`)
+    await axios.delete(`/projects/${props.projectId}/members/${row.user_id}`)
     ElMessage.success('移除成功')
     await loadMembers()
   } catch (error) {

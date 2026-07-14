@@ -126,3 +126,21 @@ class UserRepository(BaseRepository[UserModel]):
         except Exception as e:
             logger.error(f"Failed to search users with keyword {keyword}: {str(e)}")
             raise
+
+    async def get_by_refresh_token(
+        self,
+        session: AsyncSession,
+        refresh_token: str
+    ) -> Optional[UserModel]:
+        """根据 refresh_token 获取用户"""
+        try:
+            result = await session.execute(
+                select(self.model).where(
+                    self.model.refresh_token == refresh_token,
+                    self.model.is_deleted == False
+                )
+            )
+            return result.scalar_one_or_none()
+        except Exception as e:
+            logger.error(f"Failed to get user by refresh_token: {str(e)}")
+            raise

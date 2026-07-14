@@ -97,7 +97,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Edit } from '@element-plus/icons-vue'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const props = defineProps({
   projectId: String,
@@ -132,7 +132,7 @@ const rules = {
 const loadSchedule = async () => {
   loading.value = true
   try {
-    const response = await axios.get(`/api/v1/project-config/${props.projectId}/iteration-schedule`)
+    const response = await axios.get(`/project-config/${props.projectId}/iteration-schedule`)
     if (response.data.success) {
       schedule.value = response.data.data
     }
@@ -187,7 +187,7 @@ const handleSubmit = async () => {
     if (valid) {
       submitting.value = true
       try {
-        const url = `/api/v1/project-config/${props.projectId}/iteration-schedule`
+        const url = `/project-config/${props.projectId}/iteration-schedule`
         const response = await axios.post(url, form.value)
         
         if (response.data.success) {

@@ -671,73 +671,212 @@ async def save_template_draft(
 
             async with db_manager.get_session_factory()() as session:
                 if "roles" in template_data:
-                    await session.execute(
-                        delete(SwimlaneRoleModel)
+                    # 获取数据库中现有的角色ID
+                    existing_roles = await session.execute(
+                        SwimlaneRoleModel.__table__.select()
                         .where(SwimlaneRoleModel.template_id == template_id)
                     )
-                    for role_data in template_data["roles"]:
-                        await SwimlaneRoleRepository().create(
-                            session,
-                            role_id=role_data["role_id"],
-                            template_id=template_id,
-                            role_name=role_data["role_name"],
-                            short_name=role_data.get("short_name"),
-                            order=role_data.get("order", 0),
-                            description=role_data.get("description")
+                    existing_role_ids = {row.role_id for row in existing_roles}
+                    
+                    # 计算要删除的角色ID（数据库中有但前端没传）
+                    incoming_role_ids = {role_data["role_id"] for role_data in template_data["roles"]}
+                    roles_to_delete = existing_role_ids - incoming_role_ids
+                    
+                    # 只删除真正被移除的角色（及其节点）
+                    if roles_to_delete:
+                        await session.execute(
+                            delete(SwimlaneRoleModel)
+                            .where(SwimlaneRoleModel.role_id.in_(roles_to_delete))
                         )
+                    
+                    for role_data in template_data["roles"]:
+                        # 检查角色是否已存在（更新）或需要新建
+                        existing_role = await session.execute(
+                            SwimlaneRoleModel.__table__.select()
+                            .where(SwimlaneRoleModel.role_id == role_data["role_id"])
+                        )
+                        if existing_role.first():
+                            # 更新现有角色
+                            await session.execute(
+                                update(SwimlaneRoleModel)
+                                .where(SwimlaneRoleModel.role_id == role_data["role_id"])
+                                .values(
+                                    role_name=role_data["role_name"],
+                                    short_name=role_data.get("short_name"),
+                                    order=role_data.get("order", 0),
+                                    description=role_data.get("description")
+                                )
+                            )
+                        else:
+                            # 创建新角色
+                            await SwimlaneRoleRepository().create(
+                                session,
+                                role_id=role_data["role_id"],
+                                template_id=template_id,
+                                role_name=role_data["role_name"],
+                                short_name=role_data.get("short_name"),
+                                order=role_data.get("order", 0),
+                                description=role_data.get("description")
+                            )
 
                 if "stages" in template_data:
-                    await session.execute(
-                        delete(SwimlaneBranchModel)
-                        .where(SwimlaneBranchModel.template_id == template_id)
-                    )
-                    await session.execute(
-                        delete(SwimlaneStageModel)
+                    from app.persistence.repositories.swimlane_repo import SwimlaneStageRepository, SwimlaneBranchRepository
+                    
+                    # 获取数据库中现有的阶段ID和分支ID
+                    existing_stages = await session.execute(
+                        SwimlaneStageModel.__table__.select()
                         .where(SwimlaneStageModel.template_id == template_id)
                     )
-                    stage_default_branch_map = {}  # stage_id -> default branch_id
-                    for stage_data in template_data["stages"]:
-                        stage = await SwimlaneStageRepository().create(
-                            session,
-                            stage_id=stage_data["stage_id"],
-                            template_id=template_id,
-                            stage_name=stage_data["stage_name"],
-                            order=stage_data.get("order", 0),
-                            description=stage_data.get("description")
+                    existing_stage_ids = {row.stage_id for row in existing_stages}
+                    
+                    existing_branches = await session.execute(
+                        SwimlaneBranchModel.__table__.select()
+                        .where(SwimlaneBranchModel.template_id == template_id)
+                    )
+                    existing_branch_ids = {row.branch_id for row in existing_branches}
+                    
+                    # 计算要删除的阶段ID（数据库中有但前端没传）
+                    incoming_stage_ids = {stage_data["stage_id"] for stage_data in template_data["stages"]}
+                    stages_to_delete = existing_stage_ids - incoming_stage_ids
+                    
+                    # 只删除真正被移除的阶段（及其分支和节点）
+                    if stages_to_delete:
+                        await session.execute(
+                            delete(SwimlaneBranchModel)
+                            .where(
+                                SwimlaneBranchModel.template_id == template_id,
+                                SwimlaneBranchModel.stage_id.in_(stages_to_delete)
+                            )
                         )
+                        await session.execute(
+                            delete(SwimlaneStageModel)
+                            .where(SwimlaneStageModel.stage_id.in_(stages_to_delete))
+                        )
+                    
+                    stage_default_branch_map = {}
+                    for stage_data in template_data["stages"]:
+                        # 检查阶段是否已存在（更新）或需要新建
+                        existing_stage = await session.execute(
+                            SwimlaneStageModel.__table__.select()
+                            .where(
+                                SwimlaneStageModel.template_id == template_id,
+                                SwimlaneStageModel.stage_id == stage_data["stage_id"]
+                            )
+                        )
+                        existing_stage_row = existing_stage.first()
+                        
+                        if existing_stage_row:
+                            # 更新现有阶段
+                            await session.execute(
+                                update(SwimlaneStageModel)
+                                .where(SwimlaneStageModel.stage_id == stage_data["stage_id"])
+                                .values(
+                                    stage_name=stage_data["stage_name"],
+                                    order=stage_data.get("order", 0),
+                                    description=stage_data.get("description")
+                                )
+                            )
+                            stage = existing_stage_row
+                        else:
+                            # 创建新阶段
+                            stage = await SwimlaneStageRepository().create(
+                                session,
+                                stage_id=stage_data["stage_id"],
+                                template_id=template_id,
+                                stage_name=stage_data["stage_name"],
+                                order=stage_data.get("order", 0),
+                                description=stage_data.get("description")
+                            )
+                        
                         stage_branches = stage_data.get("branches", [])
                         if not stage_branches:
-                            # Auto-create a default branch for stages without branches
                             default_branch_id = f"{stage.stage_id}_default"
-                            await SwimlaneBranchRepository().create(
-                                session,
-                                branch_id=default_branch_id,
-                                template_id=template_id,
-                                stage_id=stage.stage_id,
-                                branch_name={"zh-CN": "默认", "en-US": "Default"},
-                                order=0,
-                                description=None
+                            # 检查默认分支是否已存在
+                            existing_default = await session.execute(
+                                SwimlaneBranchModel.__table__.select()
+                                .where(SwimlaneBranchModel.branch_id == default_branch_id)
                             )
-                            stage_default_branch_map[stage.stage_id] = default_branch_id
-                        else:
-                            for branch_data in stage_branches:
+                            if not existing_default.first():
                                 await SwimlaneBranchRepository().create(
                                     session,
-                                    branch_id=branch_data["branch_id"],
+                                    branch_id=default_branch_id,
                                     template_id=template_id,
                                     stage_id=stage.stage_id,
-                                    branch_name=branch_data["branch_name"],
-                                    order=branch_data.get("order", 0),
-                                    description=branch_data.get("description")
+                                    branch_name={"zh-CN": "默认", "en-US": "Default"},
+                                    order=0,
+                                    description=None
                                 )
+                            stage_default_branch_map[stage.stage_id] = default_branch_id
+                        else:
+                            # 删除该阶段下被移除的分支
+                            incoming_branch_ids = {branch_data["branch_id"] for branch_data in stage_branches}
+                            existing_stage_branches = await session.execute(
+                                SwimlaneBranchModel.__table__.select()
+                                .where(
+                                    SwimlaneBranchModel.template_id == template_id,
+                                    SwimlaneBranchModel.stage_id == stage.stage_id
+                                )
+                            )
+                            existing_stage_branch_ids = {row.branch_id for row in existing_stage_branches}
+                            branches_to_delete = existing_stage_branch_ids - incoming_branch_ids
+                            
+                            if branches_to_delete:
+                                await session.execute(
+                                    delete(SwimlaneBranchModel)
+                                    .where(SwimlaneBranchModel.branch_id.in_(branches_to_delete))
+                                )
+                            
+                            for branch_data in stage_branches:
+                                # 检查分支是否已存在（更新）或需要新建
+                                existing_branch = await session.execute(
+                                    SwimlaneBranchModel.__table__.select()
+                                    .where(SwimlaneBranchModel.branch_id == branch_data["branch_id"])
+                                )
+                                if existing_branch.first():
+                                    # 更新现有分支
+                                    await session.execute(
+                                        update(SwimlaneBranchModel)
+                                        .where(SwimlaneBranchModel.branch_id == branch_data["branch_id"])
+                                        .values(
+                                            branch_name=branch_data["branch_name"],
+                                            order=branch_data.get("order", 0),
+                                            description=branch_data.get("description")
+                                        )
+                                    )
+                                else:
+                                    # 创建新分支
+                                    await SwimlaneBranchRepository().create(
+                                        session,
+                                        branch_id=branch_data["branch_id"],
+                                        template_id=template_id,
+                                        stage_id=stage.stage_id,
+                                        branch_name=branch_data["branch_name"],
+                                        order=branch_data.get("order", 0),
+                                        description=branch_data.get("description")
+                                    )
 
                 if "nodes" in template_data:
-                    await session.execute(
-                        delete(SwimlaneNodeModel)
+                    from app.persistence.repositories.swimlane_repo import SwimlaneNodeRepository
+                    
+                    # 获取数据库中现有的节点ID
+                    existing_nodes = await session.execute(
+                        SwimlaneNodeModel.__table__.select()
                         .where(SwimlaneNodeModel.template_id == template_id)
                     )
+                    existing_node_ids = {row.node_id for row in existing_nodes}
+                    
+                    # 计算要删除的节点ID（数据库中有但前端没传）
+                    incoming_node_ids = {node_data["node_id"] for node_data in template_data["nodes"]}
+                    nodes_to_delete = existing_node_ids - incoming_node_ids
+                    
+                    # 只删除真正被移除的节点（及其任务配置等）
+                    if nodes_to_delete:
+                        await session.execute(
+                            delete(SwimlaneNodeModel)
+                            .where(SwimlaneNodeModel.node_id.in_(nodes_to_delete))
+                        )
+                    
                     for node_data in template_data["nodes"]:
-                        # Resolve branch_id: use provided value, else default branch for the stage
                         raw_branch_id = node_data.get("branch_id", "")
                         node_stage_id = node_data["stage_id"]
                         if not raw_branch_id:
@@ -747,40 +886,102 @@ async def save_template_draft(
                             )
                         else:
                             resolved_branch_id = raw_branch_id
-
-                        await SwimlaneNodeRepository().create(
-                            session,
-                            node_id=node_data["node_id"],
-                            template_id=template_id,
-                            role_id=node_data["role_id"],
-                            stage_id=node_stage_id,
-                            branch_id=resolved_branch_id,
-                            order=node_data.get("order", 0),
-                            node_type=node_data.get("node_type", "task"),
-                            title=node_data.get("title", {}),
-                            description=node_data.get("description"),
-                            outputs=node_data.get("outputs", []),
-                            output_ids=node_data.get("output_ids", []),
-                            links=node_data.get("links", [])
+                        
+                        # 检查节点是否已存在（更新）或需要新建
+                        existing_node = await session.execute(
+                            SwimlaneNodeModel.__table__.select()
+                            .where(SwimlaneNodeModel.node_id == node_data["node_id"])
                         )
+                        if existing_node.first():
+                            # 更新现有节点
+                            await session.execute(
+                                update(SwimlaneNodeModel)
+                                .where(SwimlaneNodeModel.node_id == node_data["node_id"])
+                                .values(
+                                    role_id=node_data["role_id"],
+                                    stage_id=node_stage_id,
+                                    branch_id=resolved_branch_id,
+                                    order=node_data.get("order", 0),
+                                    node_type=node_data.get("node_type", "task"),
+                                    title=node_data.get("title", {}),
+                                    description=node_data.get("description"),
+                                    outputs=node_data.get("outputs", []),
+                                    output_ids=node_data.get("output_ids", []),
+                                    links=node_data.get("links", [])
+                                )
+                            )
+                        else:
+                            # 创建新节点
+                            await SwimlaneNodeRepository().create(
+                                session,
+                                node_id=node_data["node_id"],
+                                template_id=template_id,
+                                role_id=node_data["role_id"],
+                                stage_id=node_stage_id,
+                                branch_id=resolved_branch_id,
+                                order=node_data.get("order", 0),
+                                node_type=node_data.get("node_type", "task"),
+                                title=node_data.get("title", {}),
+                                description=node_data.get("description"),
+                                outputs=node_data.get("outputs", []),
+                                output_ids=node_data.get("output_ids", []),
+                                links=node_data.get("links", [])
+                            )
 
                 if "edges" in template_data:
-                    await session.execute(
-                        delete(SwimlaneEdgeModel)
+                    from app.persistence.repositories.swimlane_repo import SwimlaneEdgeRepository
+                    
+                    # 获取数据库中现有的边ID
+                    existing_edges = await session.execute(
+                        SwimlaneEdgeModel.__table__.select()
                         .where(SwimlaneEdgeModel.template_id == template_id)
                     )
-                    for edge_data in template_data["edges"]:
-                        await SwimlaneEdgeRepository().create(
-                            session,
-                            edge_id=edge_data["edge_id"],
-                            template_id=template_id,
-                            from_node_id=edge_data["from_node_id"],
-                            to_node_id=edge_data["to_node_id"],
-                            edge_type=edge_data.get("edge_type", "sequence"),
-                            label=edge_data.get("label"),
-                            source_side=edge_data.get("source_side"),
-                            target_side=edge_data.get("target_side")
+                    existing_edge_ids = {row.edge_id for row in existing_edges}
+                    
+                    # 计算要删除的边ID（数据库中有但前端没传）
+                    incoming_edge_ids = {edge_data["edge_id"] for edge_data in template_data["edges"]}
+                    edges_to_delete = existing_edge_ids - incoming_edge_ids
+                    
+                    # 只删除真正被移除的边
+                    if edges_to_delete:
+                        await session.execute(
+                            delete(SwimlaneEdgeModel)
+                            .where(SwimlaneEdgeModel.edge_id.in_(edges_to_delete))
                         )
+                    
+                    for edge_data in template_data["edges"]:
+                        # 检查边是否已存在（更新）或需要新建
+                        existing_edge = await session.execute(
+                            SwimlaneEdgeModel.__table__.select()
+                            .where(SwimlaneEdgeModel.edge_id == edge_data["edge_id"])
+                        )
+                        if existing_edge.first():
+                            # 更新现有边
+                            await session.execute(
+                                update(SwimlaneEdgeModel)
+                                .where(SwimlaneEdgeModel.edge_id == edge_data["edge_id"])
+                                .values(
+                                    from_node_id=edge_data["from_node_id"],
+                                    to_node_id=edge_data["to_node_id"],
+                                    edge_type=edge_data.get("edge_type", "sequence"),
+                                    label=edge_data.get("label"),
+                                    source_side=edge_data.get("source_side"),
+                                    target_side=edge_data.get("target_side")
+                                )
+                            )
+                        else:
+                            # 创建新边
+                            await SwimlaneEdgeRepository().create(
+                                session,
+                                edge_id=edge_data["edge_id"],
+                                template_id=template_id,
+                                from_node_id=edge_data["from_node_id"],
+                                to_node_id=edge_data["to_node_id"],
+                                edge_type=edge_data.get("edge_type", "sequence"),
+                                label=edge_data.get("label"),
+                                source_side=edge_data.get("source_side"),
+                                target_side=edge_data.get("target_side")
+                            )
 
                 if "template_name" in template_data or "description" in template_data:
                     from app.persistence.models.swimlane_model import SwimlaneTemplateModel

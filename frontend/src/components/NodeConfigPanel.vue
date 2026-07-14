@@ -138,7 +138,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const props = defineProps({
   node: Object,
@@ -180,7 +180,7 @@ const rules = {
 const loadConfigs = async () => {
   try {
     const response = await axios.get(
-      `/api/v1/project-config/${props.projectId}/node-task-configs?node_id=${props.node.id}`
+      `/project-config/${props.projectId}/node-task-configs?node_id=${props.node.id}`
     )
     if (response.data.success) {
       configs.value = response.data.data || []
@@ -196,7 +196,7 @@ const loadConfigs = async () => {
 // 加载邮箱配置列表
 const loadEmailConfigs = async () => {
   try {
-    const response = await axios.get(`/api/v1/projects/${props.projectId}/email-configs`)
+    const response = await axios.get(`/projects/${props.projectId}/email-configs`)
     if (response.data.success) {
       emailConfigs.value = response.data.data.items || []
     } else {
@@ -273,7 +273,7 @@ const deleteConfig = async (config) => {
     await ElMessageBox.confirm('确定要删除该任务配置吗？', '提示', { type: 'warning' })
     
     await axios.delete(
-      `/api/v1/project-config/${props.projectId}/node-task-configs/${config.config_id}`
+      `/project-config/${props.projectId}/node-task-configs/${config.config_id}`
     )
     
     ElMessage.success('删除成功')
@@ -304,12 +304,12 @@ const handleSave = async () => {
     let response
     if (editingConfig.value) {
       response = await axios.patch(
-        `/api/v1/project-config/${props.projectId}/node-task-configs/${editingConfig.value.config_id}`,
+        `/project-config/${props.projectId}/node-task-configs/${editingConfig.value.config_id}`,
         data
       )
     } else {
       response = await axios.post(
-        `/api/v1/project-config/${props.projectId}/node-task-configs`,
+        `/project-config/${props.projectId}/node-task-configs`,
         data
       )
     }

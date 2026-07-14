@@ -152,14 +152,6 @@
           />
         </el-tab-pane>
 
-        <!-- 节点任务列表 -->
-        <el-tab-pane label="节点任务列表" name="tasks">
-          <node-task-config
-            :project-id="projectId"
-            :can-edit="canManage"
-          />
-        </el-tab-pane>
-
         <!-- 项目成员 -->
         <el-tab-pane label="项目成员" name="members">
           <project-members
@@ -291,7 +283,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Edit, Plus } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
-import axios from 'axios'
+import axios from '../api/axios'
 import IterationSchedule from '../components/IterationSchedule.vue'
 import SwimlaneTemplate from '../components/SwimlaneTemplate.vue'
 import NodeTaskConfig from '../components/NodeTaskConfig.vue'
@@ -381,7 +373,7 @@ const hasEmailConfig = computed(() => {
 // 加载泳道图模板列表
 const loadSwimlaneTemplates = async () => {
   try {
-    const response = await axios.get(`/api/v1/swimlane/templates/project/${projectId.value}`)
+    const response = await axios.get(`/swimlane/templates/project/${projectId.value}`)
     if (response.data.success) {
       let templates = response.data.data || []
       templates = templates.map(t => {
@@ -467,7 +459,7 @@ const getTemplateName = (tpl) => {
 const loadProject = async () => {
   loading.value = true
   try {
-    const response = await axios.get(`/api/v1/projects/${projectId.value}`)
+    const response = await axios.get(`/projects/${projectId.value}`)
     if (response.data.success) {
       // API 返回嵌套结构 {project: {...}, iterations: [...], ...}
       project.value = response.data.data.project || response.data.data
@@ -485,7 +477,7 @@ const loadProject = async () => {
 // 加载邮箱配置
 const loadEmailConfig = async () => {
   try {
-    const response = await axios.get(`/api/v1/projects/${projectId.value}/email-configs/default`)
+    const response = await axios.get(`/projects/${projectId.value}/email-configs/default`)
     if (response.data.success) {
       const config = response.data.data
       emailConfigForm.value = {
@@ -667,7 +659,7 @@ const handleSave = async () => {
       // 如果已有配置则更新，否则创建
       if (emailConfigForm.value.config_id) {
         await axios.patch(
-          `/api/v1/projects/${projectId.value}/email-configs/${emailConfigForm.value.config_id}`,
+          `/projects/${projectId.value}/email-configs/${emailConfigForm.value.config_id}`,
           payload
         )
       } else {
@@ -677,7 +669,7 @@ const handleSave = async () => {
           return
         }
         await axios.post(
-          `/api/v1/projects/${projectId.value}/email-configs`,
+          `/projects/${projectId.value}/email-configs`,
           payload
         )
       }
@@ -731,19 +723,19 @@ const triggerSync = async () => {
       }
       if (emailConfigForm.value.config_id) {
         await axios.patch(
-          `/api/v1/projects/${projectId.value}/email-configs/${emailConfigForm.value.config_id}`,
+          `/projects/${projectId.value}/email-configs/${emailConfigForm.value.config_id}`,
           payload
         )
       } else {
         await axios.post(
-          `/api/v1/projects/${projectId.value}/email-configs`,
+          `/projects/${projectId.value}/email-configs`,
           payload
         )
       }
       await loadEmailConfig()
     }
 
-    const response = await axios.post(`/api/v1/projects/${projectId.value}/email-configs/default/sync`)
+    const response = await axios.post(`/projects/${projectId.value}/email-configs/default/sync`)
     if (response.data.success) {
       const data = response.data.data || {}
       const msg = response.data.message || '同步成功'

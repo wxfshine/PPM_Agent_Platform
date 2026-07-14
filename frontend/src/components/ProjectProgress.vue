@@ -225,7 +225,7 @@
 import { ref, watch, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
-import axios from 'axios'
+import axios from '../api/axios'
 import SwimlaneProgressDiagram from './SwimlaneProgressDiagram.vue'
 
 const props = defineProps({
@@ -268,7 +268,7 @@ const loadIterationInstances = async () => {
   }
   try {
     console.log('[ProjectProgress] Loading instances for:', props.projectId, 'template:', props.templateId)
-    const response = await axios.get(`/api/v1/iteration-instances/project/${props.projectId}`, {
+    const response = await axios.get(`/iteration-instances/project/${props.projectId}`, {
       params: { template_id: props.templateId, limit: 100 }
     })
     console.log('[ProjectProgress] API response:', response.data.success, 'count:', response.data.data?.length)
@@ -305,7 +305,7 @@ const loadNodeProgress = async () => {
   nodeProgressLoading.value = true
   try {
     const response = await axios.get(
-      `/api/v1/node-tasks/progress/${currentInstance.value.instance_id}/${props.templateId}`
+      `/node-tasks/progress/${currentInstance.value.instance_id}/${props.templateId}`
     )
     if (response.data.success) {
       nodeProgress.value = response.data.data || []
@@ -364,7 +364,7 @@ const getTaskStatusText = (status) => {
 const markTaskComplete = async (task) => {
   try {
     const response = await axios.put(
-      `/api/v1/node-tasks/instances/${task.instance_id}/status`,
+      `/node-tasks/instances/${task.instance_id}/status`,
       { status: 'completed' }
     )
     if (response.data.success) {
@@ -391,7 +391,7 @@ const handleAutoMatch = async () => {
       params.iteration_id = currentInstance.value.instance_id
     }
     const response = await axios.post(
-      `/api/v1/node-tasks/auto-match/${props.projectId}`,
+      `/node-tasks/auto-match/${props.projectId}`,
       null,
       { params }
     )
@@ -414,7 +414,7 @@ const loadEmails = async () => {
   if (!currentInstance.value) return
   try {
     const response = await axios.get(
-      `/api/v1/iteration-instances/${currentInstance.value.instance_id}/emails`,
+      `/iteration-instances/${currentInstance.value.instance_id}/emails`,
       { params: { skip: (currentPage.value - 1) * pageSize.value, limit: pageSize.value } }
     )
     if (response.data.success) {
@@ -430,7 +430,7 @@ const loadEmails = async () => {
 const autoCreateInstances = async () => {
   autoCreating.value = true
   try {
-    const response = await axios.post('/api/v1/iteration-instances/auto-create', {
+    const response = await axios.post('/iteration-instances/auto-create', {
       project_id: props.projectId,
       template_id: props.templateId || undefined
     })

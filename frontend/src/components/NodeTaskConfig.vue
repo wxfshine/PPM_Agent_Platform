@@ -230,7 +230,7 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const props = defineProps({
   modelValue: Boolean,
@@ -335,7 +335,7 @@ const loadConfigs = async () => {
   if (!props.templateId) return
   loading.value = true
   try {
-    const response = await axios.get(`/api/v1/node-tasks/by-template/${props.templateId}`)
+    const response = await axios.get(`/node-tasks/by-template/${props.templateId}`)
     configList.value = response.data.data || []
   } catch (error) {
     ElMessage.error('加载配置失败')
@@ -347,7 +347,7 @@ const loadConfigs = async () => {
 const loadEmailConfigs = async () => {
   if (!props.projectId) return
   try {
-    const response = await axios.get(`/api/v1/email-configs/project/${props.projectId}`)
+    const response = await axios.get(`/email-configs/project/${props.projectId}`)
     emailConfigs.value = response.data.data || []
   } catch (error) {
     console.error('加载邮箱配置失败', error)
@@ -407,7 +407,7 @@ const handleSubmit = async () => {
       if (editingConfig.value) {
         // 更新
         const response = await axios.put(
-          `/api/v1/node-tasks/configs/${editingConfig.value.config_id}`,
+          `/node-tasks/configs/${editingConfig.value.config_id}`,
           configForm.value
         )
         if (response.data.success) {
@@ -419,7 +419,7 @@ const handleSubmit = async () => {
         }
       } else {
         // 创建
-        const response = await axios.post('/api/v1/node-tasks/configs', {
+        const response = await axios.post('/node-tasks/configs', {
           ...configForm.value,
           project_id: props.projectId,
           template_id: props.templateId
@@ -447,7 +447,7 @@ const handleDelete = async (config) => {
       '删除确认',
       { type: 'warning' }
     )
-    const response = await axios.delete(`/api/v1/node-tasks/configs/${config.config_id}`)
+    const response = await axios.delete(`/node-tasks/configs/${config.config_id}`)
     if (response.data.success) {
       ElMessage.success('删除成功')
       loadConfigs()
@@ -468,7 +468,7 @@ const showTestMatch = async (config) => {
   testMatchLoading.value = true
   testMatchResult.value = null
   try {
-    const response = await axios.post('/api/v1/node-tasks/test-match', {
+    const response = await axios.post('/node-tasks/test-match', {
       config_id: config.config_id,
       limit: 20
     })
@@ -489,7 +489,7 @@ const showAutoMatchDialog = () => {
 const handleAutoMatch = async () => {
   autoMatchLoading.value = true
   try {
-    const url = `/api/v1/node-tasks/auto-match/${props.projectId}`
+    const url = `/node-tasks/auto-match/${props.projectId}`
     const params = {}
     if (autoMatchIterationId.value) {
       params.iteration_id = autoMatchIterationId.value

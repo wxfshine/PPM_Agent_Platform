@@ -117,7 +117,8 @@ async def login(request: LoginRequest):
                     role_level=result["role"],
                     is_active=result["user"].is_active
                 ),
-                "token": result["token"]
+                "token": result["token"],
+                "refresh_token": result.get("refresh_token")
             },
             message="Login successful"
         )
@@ -126,6 +127,68 @@ async def login(request: LoginRequest):
             success=False,
             code="AUTH_FAILED",
             message=str(e)
+        )
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str = Field(..., description="刷新令牌")
+
+
+@router.post("/refresh-token", response_model=BaseResponse)
+async def refresh_token(request: RefreshTokenRequest):
+    """
+    使用 refresh_token 刷新 access_token
+    """
+    from app.persistence.db_connect import db_manager
+    from app.persistence.repositories.user_repo import UserRepository
+    from app.security.auth_rbac import RBACManager
+    from datetime import datetime, timedelta
+    import secrets
+
+    async with db_manager.get_session_factory()() as session:
+        user_repo = UserRepository()
+        user = await user_repo.get_by_refresh_token(session, request.refresh_token)
+        
+        if not user:
+            return BaseResponse(
+                success=False,
+                code="INVALID_REFRESH_TOKEN",
+                message="Invalid refresh token"
+            )
+        
+        if user.refresh_token_expire_time and user.refresh_token_expire_time < datetime.now():
+            return BaseResponse(
+                success=False,
+                code="REFRESH_TOKEN_EXPIRED",
+                message="Refresh token has expired"
+            )
+        
+        # 生成新的 refresh_token（轮换机制）
+        new_refresh_token = secrets.token_urlsafe(32)
+        user.refresh_token = new_refresh_token
+        user.refresh_token_expire_time = datetime.now() + timedelta(days=7)
+        
+        # 创建新的 access_token
+        new_token = RBACManager.create_token(
+            user_id=user.user_id,
+            user_role=user.role_level.value
+        )
+        
+        await session.commit()
+        
+        return BaseResponse(
+            data={
+                "token": new_token,
+                "refresh_token": new_refresh_token,
+                "user": UserResponse(
+                    user_id=user.user_id,
+                    user_name=user.user_name,
+                    email=user.email,
+                    role_level=user.role_level.value,
+                    is_active=user.is_active
+                )
+            },
+            message="Token refreshed successfully"
         )
 
 

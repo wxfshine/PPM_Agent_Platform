@@ -359,21 +359,21 @@ class SwimlaneNodeModel(BaseModel):
     # 位置信息
     role_id: Mapped[str] = mapped_column(
         String(50), 
-        ForeignKey("swimlane_role.role_id"), 
+        ForeignKey("swimlane_role.role_id", ondelete="CASCADE"), 
         nullable=False, 
         index=True,
         comment="角色ID"
     )
     stage_id: Mapped[str] = mapped_column(
         String(50), 
-        ForeignKey("swimlane_stage.stage_id"), 
+        ForeignKey("swimlane_stage.stage_id", ondelete="CASCADE"), 
         nullable=False, 
         index=True,
         comment="阶段ID"
     )
     branch_id: Mapped[str] = mapped_column(
         String(50), 
-        ForeignKey("swimlane_branch.branch_id"), 
+        ForeignKey("swimlane_branch.branch_id", ondelete="CASCADE"), 
         nullable=False, 
         index=True,
         comment="分支ID"
@@ -475,16 +475,16 @@ class SwimlaneEdgeModel(BaseModel):
     
     # 连接信息
     from_node_id: Mapped[str] = mapped_column(
-        String(50), 
-        ForeignKey("swimlane_node.node_id"), 
-        nullable=False, 
+        String(50),
+        ForeignKey("swimlane_node.node_id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
         comment="源节点ID"
     )
     to_node_id: Mapped[str] = mapped_column(
-        String(50), 
-        ForeignKey("swimlane_node.node_id"), 
-        nullable=False, 
+        String(50),
+        ForeignKey("swimlane_node.node_id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
         comment="目标节点ID"
     )

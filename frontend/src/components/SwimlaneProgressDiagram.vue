@@ -286,7 +286,7 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { FullScreen, Refresh } from '@element-plus/icons-vue'
-import axios from 'axios'
+import axios from '../api/axios'
 
 const props = defineProps({
   projectId: String,
@@ -411,7 +411,7 @@ const loadData = async () => {
   if (!props.templateId) return
   loading.value = true
   try {
-    const res = await axios.get(`/api/v1/swimlane/templates/${props.templateId}`)
+    const res = await axios.get(`/swimlane/templates/${props.templateId}`)
     if (res.data.success) {
       templateData.value = res.data.data
       // 数据加载后自动适配屏幕
@@ -535,18 +535,35 @@ const layout = computed(() => {
     })
   })
 
-  // 边布局
+  // 边布局（优化版）
   const edgeLayouts = []
   const occupiedHorizY = new Map()
+  const occupiedVertX = new Map()
 
-  const horizLineHitsNode = (y, x1, x2) => {
+  const horizLineHitsNode = (y, x1, x2, excludeNodes = []) => {
     const minX = Math.min(x1, x2), maxX = Math.max(x1, x2)
-    return nodeLayouts.some(r => y > r.y && y < r.y + r.height && minX < r.x + r.width && maxX > r.x)
+    return nodeLayouts.some(node => {
+      if (excludeNodes.includes(node.id)) return false
+      return y >= node.y - 4 && y <= node.y + node.height + 4 && minX <= node.x + node.width + 4 && maxX >= node.x - 4
+    })
   }
 
-  const isHorizYOccupied = (y, startX, endX) => {
+  const vertLineHitsNode = (x, y1, y2, excludeNodes = []) => {
+    const minY = Math.min(y1, y2), maxY = Math.max(y1, y2)
+    return nodeLayouts.some(node => {
+      if (excludeNodes.includes(node.id)) return false
+      return x >= node.x - 4 && x <= node.x + node.width + 4 && minY <= node.y + node.height + 4 && maxY >= node.y - 4
+    })
+  }
+
+  const isHorizYOccupied = (y, startX, endX, excludeNodes = []) => {
     const entries = occupiedHorizY.get(Math.round(y)) || []
-    return entries.some(([s, e]) => !(endX + 12 < s || startX - 12 > e)) || horizLineHitsNode(y, startX, endX)
+    return entries.some(([s, e]) => !(endX + 12 < s || startX - 12 > e)) || horizLineHitsNode(y, startX, endX, excludeNodes)
+  }
+
+  const isVertXOccupied = (x, startY, endY, excludeNodes = []) => {
+    const entries = occupiedVertX.get(Math.round(x)) || []
+    return entries.some(([s, e]) => !(endY + 12 < s || startY - 12 > e)) || vertLineHitsNode(x, startY, endY, excludeNodes)
   }
 
   const occupyHorizY = (y, startX, endX) => {
@@ -555,65 +572,166 @@ const layout = computed(() => {
     occupiedHorizY.get(key).push([Math.min(startX, endX), Math.max(startX, endX)])
   }
 
-  const findClearHorizY = (preferredY, startX, endX) => {
+  const occupyVertX = (x, startY, endY) => {
+    const key = Math.round(x)
+    if (!occupiedVertX.has(key)) occupiedVertX.set(key, [])
+    occupiedVertX.get(key).push([Math.min(startY, endY), Math.max(startY, endY)])
+  }
+
+  const findClearHorizY = (preferredY, startX, endX, excludeNodes = []) => {
     let y = preferredY
-    for (let step = 0; step < 30; step++) {
-      const candidates = [preferredY + step * 7, preferredY - step * 7]
-      for (const c of candidates) { if (!isHorizYOccupied(c, startX, endX)) { y = c; break } }
+    for (let step = 0; step < 50; step++) {
+      const candidates = [preferredY + step * 6, preferredY - step * 6]
+      for (const c of candidates) {
+        if (c >= STAGE_HEADER_HEIGHT && !isHorizYOccupied(c, startX, endX, excludeNodes)) {
+          y = c; break
+        }
+      }
       if (y !== preferredY) break
     }
     occupyHorizY(y, startX, endX)
     return y
   }
 
-  const getConnectionPoint = (node, edgeType, isSource, targetNode, specifiedSide) => {
-    if (specifiedSide) {
-      if (specifiedSide === 'right') return { x: node.x + node.width, y: node.centerY, side: 'right' }
-      if (specifiedSide === 'left') return { x: node.x, y: node.centerY, side: 'left' }
-      if (specifiedSide === 'top') return { x: node.centerX, y: node.y, side: 'top' }
-      if (specifiedSide === 'bottom') return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
+  const findClearVertX = (preferredX, startY, endY, excludeNodes = []) => {
+    let x = preferredX
+    for (let step = 0; step < 50; step++) {
+      const candidates = [preferredX + step * 6, preferredX - step * 6]
+      for (const c of candidates) {
+        if (!isVertXOccupied(c, startY, endY, excludeNodes)) {
+          x = c; break
+        }
+      }
+      if (x !== preferredX) break
     }
+    occupyVertX(x, startY, endY)
+    return x
+  }
+
+  // 节点各边占用计数器
+  const nodeEdgeUsage = new Map()
+  const getEdgeUsage = (nodeId, side) => nodeEdgeUsage.get(`${nodeId}::${side}`) || 0
+  const incrementEdgeUsage = (nodeId, side) => {
+    nodeEdgeUsage.set(`${nodeId}::${side}`, getEdgeUsage(nodeId, side) + 1)
+  }
+
+  const getConnectionPoint = (node, edgeType, isSource, targetNode, specifiedSide) => {
+    const getPointForSide = (side) => {
+      if (side === 'right') return { x: node.x + node.width, y: node.centerY, side: 'right' }
+      if (side === 'left') return { x: node.x, y: node.centerY, side: 'left' }
+      if (side === 'top') return { x: node.centerX, y: node.y, side: 'top' }
+      if (side === 'bottom') return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
+      return { x: node.centerX, y: node.y, side: 'top' }
+    }
+
+    if (specifiedSide) {
+      incrementEdgeUsage(node.id, specifiedSide)
+      return getPointForSide(specifiedSide)
+    }
+
     const isDecision = node.type === 'decision'
     if (isDecision && isSource) {
       if (edgeType === 'feedback') {
-        if (targetNode && targetNode.centerX < node.centerX) return { x: node.x, y: node.centerY, side: 'left' }
-        if (targetNode && targetNode.centerX > node.centerX) return { x: node.x + node.width, y: node.centerY, side: 'right' }
-        return { x: node.x, y: node.centerY, side: 'left' }
+        const side = targetNode && targetNode.centerX > node.centerX ? 'right' : 'left'
+        incrementEdgeUsage(node.id, side)
+        return getPointForSide(side)
       }
-      return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
+      incrementEdgeUsage(node.id, 'bottom')
+      return getPointForSide('bottom')
     }
-    if (isSource) {
-      if (targetNode) {
-        const dx = targetNode.centerX - node.centerX
-        if (dx < -80) return { x: node.x, y: node.centerY, side: 'left' }
-        if (dx > 80) return { x: node.x + node.width, y: node.centerY, side: 'right' }
-      }
-      return { x: node.centerX, y: node.y + node.height, side: 'bottom' }
-    }
+
+    let sidePriority = []
     if (targetNode) {
       const dx = targetNode.centerX - node.centerX
-      if (dx < -60) return { x: node.x, y: node.centerY, side: 'left' }
-      if (dx > 60) return { x: node.x + node.width, y: node.centerY, side: 'right' }
+      const dy = targetNode.centerY - node.centerY
+      const absDx = Math.abs(dx)
+      const absDy = Math.abs(dy)
+
+      if (absDx > absDy * 1.2) {
+        if (dx > 0) {
+          sidePriority = ['right', 'top', 'bottom', 'left']
+        } else {
+          sidePriority = ['left', 'top', 'bottom', 'right']
+        }
+      } else if (absDy > absDx * 1.2) {
+        if (dy > 0) {
+          sidePriority = ['bottom', 'left', 'right', 'top']
+        } else {
+          sidePriority = ['top', 'left', 'right', 'bottom']
+        }
+      } else {
+        if (absDx > absDy) {
+          sidePriority = dx > 0
+            ? ['right', 'bottom', 'top', 'left']
+            : ['left', 'bottom', 'top', 'right']
+        } else {
+          sidePriority = dy > 0
+            ? ['bottom', 'right', 'left', 'top']
+            : ['top', 'right', 'left', 'bottom']
+        }
+      }
+    } else {
+      sidePriority = isSource
+        ? ['bottom', 'right', 'left', 'top']
+        : ['top', 'left', 'right', 'bottom']
     }
-    return { x: node.centerX, y: node.y, side: 'top' }
+
+    const bestSide = sidePriority.sort((a, b) => getEdgeUsage(node.id, a) - getEdgeUsage(node.id, b))[0]
+    incrementEdgeUsage(node.id, bestSide)
+    return getPointForSide(bestSide)
   }
 
   const EDGE_DASH = { feedback: '10 6', dependency: '7 5', default: 'none' }
 
-  const buildPath = (start, end) => {
-    const sameX = Math.abs(start.x - end.x) < 5
-    if (sameX && (end.side === 'top' || end.side === 'bottom')) {
+  const buildPath = (start, end, fromNode, toNode) => {
+    const excludeNodes = [fromNode.id, toNode.id]
+
+    // 方案0: 直接直线（1段）
+    const sameX = Math.abs(start.x - end.x) < 3
+    const sameY = Math.abs(start.y - end.y) < 3
+    if (sameX && !vertLineHitsNode(start.x, start.y, end.y, excludeNodes)) {
       return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}` }
     }
-    if (start.side === 'bottom' && (end.side === 'left' || end.side === 'right')) {
-      const horY = findClearHorizY(end.y, start.x, end.x)
-      if (Math.abs(start.x - end.x) < 5) {
-        return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}` }
-      }
-      return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}` }
+    if (sameY && !horizLineHitsNode(start.y, start.x, end.x, excludeNodes)) {
+      return { d: `M ${start.x} ${start.y} L ${end.x} ${end.y}` }
     }
-    const horY = findClearHorizY((start.y + end.y) / 2, start.x, end.x)
-    return { d: `M ${start.x} ${start.y} L ${start.x} ${horY} L ${end.x} ${horY} L ${end.x} ${end.y}` }
+
+    // 方案1: L形 - 转折在 (start.x, end.y)
+    const tryPath1 = () => {
+      const v1 = Math.min(start.y, end.y), v2 = Math.max(start.y, end.y)
+      const h1 = Math.min(start.x, end.x), h2 = Math.max(start.x, end.x)
+      const vertClear = !vertLineHitsNode(start.x, v1, v2, excludeNodes) && !isVertXOccupied(start.x, v1, v2, excludeNodes)
+      const horizClear = !horizLineHitsNode(end.y, h1, h2, excludeNodes) && !isHorizYOccupied(end.y, h1, h2, excludeNodes)
+      if (vertClear && horizClear) {
+        occupyVertX(start.x, v1, v2)
+        occupyHorizY(end.y, h1, h2)
+        return { d: `M ${start.x} ${start.y} L ${start.x} ${end.y} L ${end.x} ${end.y}` }
+      }
+      return null
+    }
+
+    // 方案2: L形 - 转折在 (end.x, start.y)
+    const tryPath2 = () => {
+      const v1 = Math.min(start.y, end.y), v2 = Math.max(start.y, end.y)
+      const h1 = Math.min(start.x, end.x), h2 = Math.max(start.x, end.x)
+      const horizClear = !horizLineHitsNode(start.y, h1, h2, excludeNodes) && !isHorizYOccupied(start.y, h1, h2, excludeNodes)
+      const vertClear = !vertLineHitsNode(end.x, v1, v2, excludeNodes) && !isVertXOccupied(end.x, v1, v2, excludeNodes)
+      if (horizClear && vertClear) {
+        occupyHorizY(start.y, h1, h2)
+        occupyVertX(end.x, v1, v2)
+        return { d: `M ${start.x} ${start.y} L ${end.x} ${start.y} L ${end.x} ${end.y}` }
+      }
+      return null
+    }
+
+    const path1 = tryPath1()
+    if (path1) return path1
+    const path2 = tryPath2()
+    if (path2) return path2
+
+    // Fallback: 3段路径
+    const midY = findClearHorizY((start.y + end.y) / 2, start.x, end.x, excludeNodes)
+    return { d: `M ${start.x} ${start.y} L ${start.x} ${midY} L ${end.x} ${midY} L ${end.x} ${end.y}` }
   }
 
   ;(data.edges || []).forEach(edge => {
@@ -643,7 +761,7 @@ const layout = computed(() => {
 
     const start = getConnectionPoint(fromNode, edgeType, true, toNode, edge.source_side || edge.sourceSide)
     const end = getConnectionPoint(toNode, edgeType, false, fromNode, edge.target_side || edge.targetSide)
-    const { d: path } = buildPath(start, end)
+    const { d: path } = buildPath(start, end, fromNode, toNode)
 
     edgeLayouts.push({
       id: edge.edge_id || `edge-${fromId}-${toId}`,

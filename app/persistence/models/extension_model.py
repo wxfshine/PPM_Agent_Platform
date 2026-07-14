@@ -152,16 +152,16 @@ class SwimlaneNodeInstanceModel(BaseModel):
         comment="迭代实例ID"
     )
     template_node_id: Mapped[str] = mapped_column(
-        String(50), 
-        ForeignKey("swimlane_node.node_id"), 
-        nullable=False, 
+        String(50),
+        ForeignKey("swimlane_node.node_id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
         comment="模板节点ID"
     )
     swimlane_node_id: Mapped[str] = mapped_column(
-        String(50), 
-        ForeignKey("swimlane_node.node_id"), 
-        nullable=False, 
+        String(50),
+        ForeignKey("swimlane_node.node_id", ondelete="CASCADE"),
+        nullable=False,
         index=True,
         comment="泳道节点ID"
     )
@@ -361,7 +361,7 @@ class NodeTaskConfigModel(BaseModel):
     )
     node_id: Mapped[str] = mapped_column(
         String(50),
-        ForeignKey("swimlane_node.node_id"),
+        ForeignKey("swimlane_node.node_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
         comment="节点ID"
@@ -456,7 +456,7 @@ class TaskInstanceModel(BaseModel):
     )
     node_id: Mapped[str] = mapped_column(
         String(50),
-        ForeignKey("swimlane_node.node_id"),
+        ForeignKey("swimlane_node.node_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
         comment="节点ID"

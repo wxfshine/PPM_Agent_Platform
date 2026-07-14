@@ -54,6 +54,8 @@ class UserModel(BaseModel):
     # 状态信息
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True, comment="是否激活")
     last_login_time: Mapped[Optional[datetime]] = mapped_column(DateTime, comment="最后登录时间")
+    refresh_token: Mapped[Optional[str]] = mapped_column(String(512), comment="刷新令牌")
+    refresh_token_expire_time: Mapped[Optional[datetime]] = mapped_column(DateTime, comment="刷新令牌过期时间")
     
     # 关系
     project_managers: Mapped[list["ProjectManagerModel"]] = relationship(

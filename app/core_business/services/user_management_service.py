@@ -3,7 +3,7 @@
 用户创建、认证、权限管理
 """
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, timedelta
 from loguru import logger
 import hashlib
 import secrets
@@ -218,6 +218,12 @@ class UserManagementService:
             
             # 更新最后登录时间
             user.last_login_time = datetime.now()
+            
+            # 生成 refresh_token（随机32字节，Base64编码）
+            refresh_token = secrets.token_urlsafe(32)
+            user.refresh_token = refresh_token
+            user.refresh_token_expire_time = datetime.now() + timedelta(days=7)
+            
             await session.commit()
             
             # 创建JWT令牌
@@ -231,6 +237,7 @@ class UserManagementService:
             return {
                 "user": user,
                 "token": token,
+                "refresh_token": refresh_token,
                 "role": user.role_level.value
             }
     

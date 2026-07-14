@@ -7,7 +7,6 @@ import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 
 import App from './App.vue'
 import router from './router'
-import { useUserStore } from './stores/user'
 
 const app = createApp(App)
 
@@ -17,10 +16,6 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
 }
 
 app.use(createPinia())
-
-// 初始化认证状态（必须在 router 之前）
-const userStore = useUserStore()
-userStore.initAuth()
 
 app.use(router)
 app.use(ElementPlus, { locale: zhCn })

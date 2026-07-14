@@ -1,12 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import axios from 'axios'
-
-const API_BASE = '/api/v1'
+import axios from '../api/axios'
 
 export const useUserStore = defineStore('user', () => {
-  // State
   const token = ref(localStorage.getItem('token') || '')
+  const refreshToken = ref(localStorage.getItem('refresh_token') || '')
   const userInfo = ref(JSON.parse(localStorage.getItem('userInfo') || '{}'))
 
   // Getters
@@ -31,28 +29,30 @@ export const useUserStore = defineStore('user', () => {
     return false
   }
 
-  // Actions
   const login = async (email, password) => {
     try {
-      const response = await axios.post(`${API_BASE}/users/login`, {
+      console.log(`[DEBUG] Login attempt: email=${email}, password_len=${password.length}`)
+      const response = await axios.post('/users/login', {
         email,
         password
       })
+      console.log(`[DEBUG] Response status: ${response.status}`)
+      console.log(`[DEBUG] Response data:`, response.data)
       
       if (response.data.success) {
         token.value = response.data.data.token
+        refreshToken.value = response.data.data.refresh_token
         userInfo.value = response.data.data.user
         
         localStorage.setItem('token', token.value)
+        localStorage.setItem('refresh_token', refreshToken.value)
         localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
-        
-        // 设置 axios 默认 header
-        axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`
         
         return { success: true }
       }
       return { success: false, message: response.data.message }
     } catch (error) {
+      console.error(`[DEBUG] Login error:`, error)
       return { 
         success: false, 
         message: error.response?.data?.message || '登录失败'
@@ -62,20 +62,16 @@ export const useUserStore = defineStore('user', () => {
 
   const logout = () => {
     token.value = ''
+    refreshToken.value = ''
     userInfo.value = {}
     localStorage.removeItem('token')
+    localStorage.removeItem('refresh_token')
     localStorage.removeItem('userInfo')
-    delete axios.defaults.headers.common['Authorization']
-  }
-
-  const initAuth = () => {
-    if (token.value) {
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`
-    }
   }
 
   return {
     token,
+    refreshToken,
     userInfo,
     userRole,
     isLoggedIn,
@@ -85,7 +81,6 @@ export const useUserStore = defineStore('user', () => {
     canManageProject,
     isProjectManager,
     login,
-    logout,
-    initAuth
+    logout
   }
 })
