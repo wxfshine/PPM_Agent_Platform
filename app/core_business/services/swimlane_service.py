@@ -144,6 +144,23 @@ class SwimlaneService:
                 })
             
             # 阶段和分支
+            # 显式查询该模板的所有分支（按template_id过滤，避免ORM关系跨模板加载）
+            from app.persistence.models.swimlane_model import SwimlaneBranchModel
+            from sqlalchemy import select as sa_select
+            branch_result = await session.execute(
+                sa_select(SwimlaneBranchModel)
+                .where(SwimlaneBranchModel.template_id == template_id)
+                .order_by(SwimlaneBranchModel.stage_id, SwimlaneBranchModel.order)
+            )
+            all_branches = branch_result.scalars().all()
+
+            # 按stage_id分组
+            branches_by_stage = {}
+            for b in all_branches:
+                if b.stage_id not in branches_by_stage:
+                    branches_by_stage[b.stage_id] = []
+                branches_by_stage[b.stage_id].append(b)
+
             for stage in template.stages:
                 stage_data = {
                     "stage_id": stage.stage_id,
@@ -152,7 +169,7 @@ class SwimlaneService:
                     "branches": []
                 }
                 
-                for branch in stage.branches:
+                for branch in branches_by_stage.get(stage.stage_id, []):
                     branch_data = {
                         "branch_id": branch.branch_id,
                         "stage_id": stage.stage_id,  # 添加 stage_id 关联

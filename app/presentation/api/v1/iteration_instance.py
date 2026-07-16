@@ -204,6 +204,30 @@ async def get_iteration_instance_emails(
         )
         total = len(count_result.scalars().all())
 
+        # 计算本周/月/年新增邮件数
+        # 根据迭代周期范围统计在周期内收到的邮件
+        new_count = total
+        if instance.start_date and instance.end_date:
+            from datetime import datetime, time
+            # start_date 可能是 date 或 str 类型
+            if isinstance(instance.start_date, str):
+                start_dt = datetime.strptime(instance.start_date, "%Y-%m-%d")
+            else:
+                start_dt = datetime.combine(instance.start_date, time.min)
+            if isinstance(instance.end_date, str):
+                end_dt = datetime.strptime(instance.end_date, "%Y-%m-%d")
+            else:
+                end_dt = datetime.combine(instance.end_date, time.max)
+            new_result = await session.execute(
+                select(EmailRawMessageModel).where(
+                    EmailRawMessageModel.iteration_instance_id == instance_id,
+                    EmailRawMessageModel.is_deleted == False,
+                    EmailRawMessageModel.received_time >= start_dt,
+                    EmailRawMessageModel.received_time <= end_dt
+                )
+            )
+            new_count = len(new_result.scalars().all())
+
         return PaginatedResponse(
             data=[
                 {
@@ -216,6 +240,7 @@ async def get_iteration_instance_emails(
                 for e in emails
             ],
             total=total,
+            new_count=new_count,
             page=skip // limit + 1 if limit > 0 else 1,
             page_size=limit
         )

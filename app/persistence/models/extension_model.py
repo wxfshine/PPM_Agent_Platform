@@ -395,6 +395,22 @@ class NodeTaskConfigModel(BaseModel):
     task_order: Mapped[int] = mapped_column(Integer, default=0, comment="任务顺序")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, comment="是否启用")
 
+    email_parse_mode: Mapped[str] = mapped_column(
+        String(20),
+        default="keyword",
+        comment="邮件解析模式: keyword(关键词)/template(结构化模板)"
+    )
+    email_template_pattern: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+        comment="结构化模板规则JSON"
+    )
+    email_status_mapping: Mapped[Optional[str]] = mapped_column(
+        Text,
+        nullable=True,
+        comment="状态值映射JSON，如{'已完成':'completed'}"
+    )
+
     # 索引
     __table_args__ = (
         {'mysql_charset': 'utf8mb4', 'mysql_collate': 'utf8mb4_unicode_ci'},

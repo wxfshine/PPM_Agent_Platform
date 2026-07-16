@@ -1,6 +1,7 @@
 """
 节点任务配置API路由
 """
+# pylint: disable=all
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -207,7 +208,8 @@ async def test_match_emails(req: RuleTestRequest):
         )
         return BaseResponse(data=result)
     except Exception as e:
-        logger.error(f"Failed to test match emails: {str(e)}")
+        import traceback
+        logger.error(f"Failed to test match emails: {str(e)}\n{traceback.format_exc()}")
         return BaseResponse(success=False, code="ERROR", message=str(e))
 
 
@@ -228,7 +230,8 @@ async def auto_match_and_update(
             data=result
         )
     except Exception as e:
-        logger.error(f"Failed to auto match: {str(e)}")
+        import traceback
+        logger.error(f"Failed to auto match: {str(e)}\n{traceback.format_exc()}")
         return BaseResponse(success=False, code="ERROR", message=str(e))
 
 

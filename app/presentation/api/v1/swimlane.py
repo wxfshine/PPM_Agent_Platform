@@ -808,35 +808,53 @@ async def save_template_draft(
                                 )
                             stage_default_branch_map[stage.stage_id] = default_branch_id
                         else:
-                            # 删除该阶段下被移除的分支
-                            incoming_branch_ids = {branch_data["branch_id"] for branch_data in stage_branches}
-                            existing_stage_branches = await session.execute(
+                            # 查询现有分支（按id排序，保留最早创建的）
+                            existing_stage_branches_result = await session.execute(
                                 SwimlaneBranchModel.__table__.select()
                                 .where(
                                     SwimlaneBranchModel.template_id == template_id,
                                     SwimlaneBranchModel.stage_id == stage.stage_id
                                 )
+                                .order_by(SwimlaneBranchModel.id)
                             )
-                            existing_stage_branch_ids = {row.branch_id for row in existing_stage_branches}
-                            branches_to_delete = existing_stage_branch_ids - incoming_branch_ids
-                            
-                            if branches_to_delete:
+                            existing_branch_rows = existing_stage_branches_result.fetchall()
+
+                            incoming_branch_ids = {branch_data["branch_id"] for branch_data in stage_branches}
+
+                            # 收集要删除的分支主键ID：不在incoming中的 + 重复的（保留第一个）
+                            seen_branch_ids = set()
+                            ids_to_delete = []
+                            for row in existing_branch_rows:
+                                if row.branch_id not in incoming_branch_ids:
+                                    ids_to_delete.append(row.id)
+                                elif row.branch_id in seen_branch_ids:
+                                    ids_to_delete.append(row.id)
+                                else:
+                                    seen_branch_ids.add(row.branch_id)
+
+                            if ids_to_delete:
                                 await session.execute(
                                     delete(SwimlaneBranchModel)
-                                    .where(SwimlaneBranchModel.branch_id.in_(branches_to_delete))
+                                    .where(SwimlaneBranchModel.id.in_(ids_to_delete))
                                 )
-                            
+
                             for branch_data in stage_branches:
-                                # 检查分支是否已存在（更新）或需要新建
+                                # 检查分支是否已存在（按template_id和branch_id过滤）
                                 existing_branch = await session.execute(
                                     SwimlaneBranchModel.__table__.select()
-                                    .where(SwimlaneBranchModel.branch_id == branch_data["branch_id"])
+                                    .where(
+                                        SwimlaneBranchModel.template_id == template_id,
+                                        SwimlaneBranchModel.branch_id == branch_data["branch_id"]
+                                    )
                                 )
                                 if existing_branch.first():
                                     # 更新现有分支
                                     await session.execute(
                                         update(SwimlaneBranchModel)
-                                        .where(SwimlaneBranchModel.branch_id == branch_data["branch_id"])
+                                        .where(
+                                            SwimlaneBranchModel.template_id == template_id,
+                                            SwimlaneBranchModel.branch_id == branch_data["branch_id"]
+                                        )
                                         .values(
                                             branch_name=branch_data["branch_name"],
                                             order=branch_data.get("order", 0),

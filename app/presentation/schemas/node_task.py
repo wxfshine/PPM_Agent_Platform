@@ -23,10 +23,14 @@ class NodeTaskConfigBase(BaseModel):
     email_config_id: Optional[str] = Field(None, description="自定义邮箱配置ID")
     email_filter_keywords: Optional[str] = Field(None, description="邮件过滤关键词（逗号分隔）")
     email_folder: str = Field(default="INBOX", description="读取的邮件文件夹")
-    # 预留字段
+
+    email_parse_mode: str = Field(default="keyword", description="邮件解析模式: keyword(关键词)/template(结构化模板)")
+    email_template_pattern: Optional[str] = Field(None, description="结构化模板规则JSON")
+    email_status_mapping: Optional[str] = Field(None, description="状态值映射JSON，如{'已完成':'completed'}")
+
     check_location: Optional[str] = Field(None, description="任务检查地点（预留）")
     check_content: Optional[str] = Field(None, description="任务检查内容（预留）")
-    # 排序
+
     task_order: int = Field(default=0, description="任务顺序")
     is_active: bool = Field(default=True, description="是否启用")
 
@@ -50,6 +54,9 @@ class NodeTaskConfigUpdate(BaseModel):
     email_config_id: Optional[str] = Field(None, description="自定义邮箱配置ID")
     email_filter_keywords: Optional[str] = Field(None, description="邮件过滤关键词")
     email_folder: Optional[str] = Field(None, description="邮件文件夹")
+    email_parse_mode: Optional[str] = Field(None, description="邮件解析模式")
+    email_template_pattern: Optional[str] = Field(None, description="结构化模板规则JSON")
+    email_status_mapping: Optional[str] = Field(None, description="状态值映射JSON")
     check_location: Optional[str] = Field(None, description="任务检查地点")
     check_content: Optional[str] = Field(None, description="任务检查内容")
     task_order: Optional[int] = Field(None, description="任务顺序")

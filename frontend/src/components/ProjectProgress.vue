@@ -26,6 +26,18 @@
           <el-button type="primary" size="small" :icon="Refresh" @click="autoCreateInstances" :loading="autoCreating">
             自动创建迭代
           </el-button>
+          <el-button size="small" @click="loadNodeProgress" :loading="nodeProgressLoading">
+            刷新进度
+          </el-button>
+          <el-button type="warning" size="small" @click="showAutoMatchDialog">
+            自动匹配邮件
+          </el-button>
+        </div>
+        <div class="selector-item">
+          <el-radio-group v-model="currentLocale" size="small">
+            <el-radio-button value="zh-CN">中文</el-radio-button>
+            <el-radio-button value="en-US">English</el-radio-button>
+          </el-radio-group>
         </div>
       </div>
     </el-card>
@@ -43,7 +55,7 @@
       <el-col :span="6">
         <el-card shadow="hover">
           <div class="stat-item">
-            <div class="stat-label">本周/月/年新增</div>
+            <div class="stat-label">{{ getNewCountLabel(currentInstance.schedule_type) }}</div>
             <div class="stat-value">{{ emailStats.newCount }}</div>
           </div>
         </el-card>
@@ -85,6 +97,7 @@
       <SwimlaneProgressDiagram
         :project-id="projectId"
         :template-id="templateId"
+        :locale="currentLocale"
         :node-progress="nodeProgress"
       />
     </el-card>
@@ -94,15 +107,7 @@
       <template #header>
         <div class="card-header">
           <span>泳道图节点进度</span>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <el-tag size="small" type="info">{{ currentInstance.period_label }}</el-tag>
-            <el-button v-if="canEdit" size="small" type="success" @click="loadNodeProgress" :loading="nodeProgressLoading">
-              刷新进度
-            </el-button>
-            <el-button v-if="canEdit" size="small" type="warning" @click="showAutoMatchDialog">
-              自动匹配邮件
-            </el-button>
-          </div>
+          <el-tag size="small" type="info">{{ currentInstance.period_label }}</el-tag>
         </div>
       </template>
       <div v-if="nodeProgress.length === 0" class="empty-text">
@@ -114,8 +119,16 @@
             {{ getNodeTitleText(row.node_title) || row.node_id }}
           </template>
         </el-table-column>
-        <el-table-column label="所属角色" prop="role_id" width="120" />
-        <el-table-column label="所属阶段" prop="stage_id" width="120" />
+        <el-table-column label="所属角色" width="120">
+          <template #default="{ row }">
+            {{ getLocalizedText(row.role_name) || row.role_id }}
+          </template>
+        </el-table-column>
+        <el-table-column label="所属阶段" width="120">
+          <template #default="{ row }">
+            {{ getLocalizedText(row.stage_name) || row.stage_id }}
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="getNodeStatusType(row.status)" size="small">
@@ -136,26 +149,49 @@
             />
           </template>
         </el-table-column>
-        <el-table-column label="任务详情" min-width="200">
+        <el-table-column label="任务详情" min-width="260">
+          <template #header>
+            <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
+              <span>任务详情</span>
+              <el-radio-group v-model="taskFilterMode" size="small">
+                <el-radio-button value="all">全部</el-radio-button>
+                <el-radio-button value="active">当前配置</el-radio-button>
+                <el-radio-button value="historical">历史配置</el-radio-button>
+              </el-radio-group>
+            </div>
+          </template>
           <template #default="{ row }">
-            <div v-if="row.tasks && row.tasks.length > 0" class="task-detail">
-              <div v-for="task in row.tasks" :key="task.instance_id" class="task-item">
-                <el-tag :type="getTaskStatusType(task.status)" size="small">
-                  {{ getTaskStatusText(task.status) }}
-                </el-tag>
-                <span class="task-name">{{ task.task_name }}</span>
-                <span v-if="task.actual_end_date" class="task-date">
-                  {{ formatDate(task.actual_end_date) }}
-                </span>
-                <el-button
-                  v-if="canEdit && task.status !== 'completed'"
-                  size="small"
-                  text
-                  type="success"
-                  @click="markTaskComplete(task)"
-                >
-                  标记完成
-                </el-button>
+            <div v-if="getFilteredTasks(row).length > 0" class="task-detail">
+              <div v-for="task in getFilteredTasks(row)" :key="task.instance_id" class="task-item">
+                <div class="task-main">
+                  <el-tag :type="getTaskStatusType(task.status)" size="small">
+                    {{ getTaskStatusText(task.status) }}
+                  </el-tag>
+                  <span class="task-name">{{ task.task_name }}</span>
+                  <span v-if="task.actual_end_date" class="task-date">
+                    {{ formatDate(task.actual_end_date) }}
+                  </span>
+                  <el-tag
+                    v-if="task.config_is_deleted || !task.config_is_active"
+                    size="small"
+                    type="info"
+                    effect="plain"
+                  >
+                    历史配置
+                  </el-tag>
+                  <el-button
+                    v-if="canEdit && task.status !== 'completed'"
+                    size="small"
+                    text
+                    type="success"
+                    @click="markTaskComplete(task)"
+                  >
+                    标记完成
+                  </el-button>
+                </div>
+                <div v-if="task.config_name" class="task-config-info">
+                  来源配置：{{ task.config_name }}
+                </div>
               </div>
             </div>
             <span v-else class="empty-text">无任务</span>
@@ -259,6 +295,23 @@ const pageSize = ref(20)
 const autoMatchDialogVisible = ref(false)
 const autoMatchLoading = ref(false)
 
+// 任务筛选模式：all / active / historical
+const taskFilterMode = ref('all')
+const currentLocale = ref('zh-CN') // 语言切换：zh-CN 或 en-US
+
+// 筛选后的任务列表（按节点）
+const getFilteredTasks = (row) => {
+  if (!row.tasks || row.tasks.length === 0) return []
+  if (taskFilterMode.value === 'all') return row.tasks
+  if (taskFilterMode.value === 'active') {
+    return row.tasks.filter(t => !t.config_is_deleted && t.config_is_active)
+  }
+  if (taskFilterMode.value === 'historical') {
+    return row.tasks.filter(t => t.config_is_deleted || !t.config_is_active)
+  }
+  return row.tasks
+}
+
 // 加载迭代实例列表
 const loadIterationInstances = async () => {
   if (!props.templateId) {
@@ -320,21 +373,28 @@ const loadNodeProgress = async () => {
   }
 }
 
-// 获取节点标题文本
-const getNodeTitleText = (title) => {
-  if (!title) return ''
-  if (typeof title === 'object') {
-    return title['zh-CN'] || title['zh_CN'] || title['en-US'] || ''
-  }
-  if (typeof title === 'string') {
+// 获取多语言文本
+const getLocalizedText = (fieldValue) => {
+  if (!fieldValue) return ''
+  let parsed = fieldValue
+  if (typeof fieldValue === 'string') {
     try {
-      const parsed = JSON.parse(title)
-      return parsed['zh-CN'] || parsed['zh_CN'] || parsed['en-US'] || ''
+      parsed = JSON.parse(fieldValue)
     } catch {
-      return title
+      return fieldValue
     }
   }
-  return ''
+  if (typeof parsed !== 'object') return String(fieldValue || '')
+  if (currentLocale.value === 'zh-CN') {
+    return parsed['zh-CN'] || parsed['zh_CN'] || parsed['en-US'] || parsed['en_US'] || parsed.en || ''
+  } else {
+    return parsed['en-US'] || parsed['en_US'] || parsed['en'] || parsed['zh-CN'] || parsed['zh_CN'] || ''
+  }
+}
+
+// 获取节点标题文本
+const getNodeTitleText = (title) => {
+  return getLocalizedText(title)
 }
 
 // 任务状态相关
@@ -420,6 +480,7 @@ const loadEmails = async () => {
     if (response.data.success) {
       emails.value = response.data.data || []
       emailStats.value.total = response.data.total || 0
+      emailStats.value.newCount = response.data.new_count || 0
     }
   } catch (error) {
     console.error('加载邮件失败:', error)
@@ -483,6 +544,11 @@ const getNodeStatusText = (status) => {
 const getScheduleTypeText = (type) => {
   const map = { monthly: '月度', weekly: '周度', yearly: '年度', custom: '自定义' }
   return map[type] || type
+}
+
+const getNewCountLabel = (type) => {
+  const map = { monthly: '本月新增', weekly: '本周新增', yearly: '本年新增', custom: '周期内新增' }
+  return map[type] || '周期内新增'
 }
 
 const formatDate = (dateStr) => {
@@ -602,19 +668,26 @@ onMounted(() => {
 .task-detail {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .task-item {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
   border-bottom: 1px solid #f0f0f0;
 }
 
 .task-item:last-child {
   border-bottom: none;
+}
+
+.task-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .task-name {
@@ -625,5 +698,11 @@ onMounted(() => {
 .task-date {
   font-size: 12px;
   color: #909399;
+}
+
+.task-config-info {
+  font-size: 11px;
+  color: #909399;
+  padding-left: 2px;
 }
 </style>

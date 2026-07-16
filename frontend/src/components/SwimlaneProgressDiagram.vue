@@ -26,12 +26,12 @@
 
     <!-- 泳道图画布 -->
     <div v-else class="canvas-wrapper" ref="canvasRef">
-      <svg
-        :width="layout.width"
-        :height="layout.height"
-        class="swimlane-svg"
-        :viewBox="`0 0 ${layout.width} ${layout.height}`"
-      >
+      <div class="svg-container" :style="{ width: `${zoomLevel * 100}%` }">
+        <svg
+          class="swimlane-svg"
+          :viewBox="`0 0 ${layout.width} ${layout.height}`"
+          preserveAspectRatio="xMidYMid meet"
+        >
         <defs>
           <marker
             id="progress-arrowhead"
@@ -243,12 +243,24 @@
             <!-- 节点标题 -->
             <text
               :x="8"
-              :y="node.height / 2 - 4"
+              :y="node.height / 2 - 8"
               font-size="12"
               font-weight="500"
               :fill="getNodeTextColor(node)"
             >
               <tspan v-for="(line, i) in getNodeTitleLines(node)" :key="i" :x="8" :dy="i === 0 ? 0 : 14">{{ line }}</tspan>
+            </text>
+
+            <!-- 完成时间 (已完成节点) -->
+            <text
+              v-if="getNodeStatus(node) === 'completed' && getNodeEndTime(node)"
+              :x="8"
+              :y="node.height - 18"
+              font-size="10"
+              :fill="getNodeTextColor(node)"
+              opacity="0.8"
+            >
+              {{ getNodeEndTime(node) }}
             </text>
 
             <!-- 进度条 -->
@@ -271,6 +283,7 @@
           </g>
         </g>
       </svg>
+      </div>
 
       <!-- 缩放控制 -->
       <div class="zoom-controls">
@@ -284,13 +297,17 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { FullScreen, Refresh } from '@element-plus/icons-vue'
 import axios from '../api/axios'
 
 const props = defineProps({
   projectId: String,
   templateId: String,
+  locale: {
+    type: String,
+    default: 'zh-CN'
+  },
   nodeProgress: {
     type: Array,
     default: () => []
@@ -377,6 +394,23 @@ const getStatusDotColor = (node) => {
   return (STATUS_COLORS[status] || STATUS_COLORS.planned).dot
 }
 
+const getNodeEndTime = (node) => {
+  const progress = progressMap.value.get(node.id)
+  const timeStr = progress?.actual_end_time
+  if (!timeStr) return ''
+  try {
+    const d = new Date(timeStr)
+    const y = d.getFullYear()
+    const m = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    const h = String(d.getHours()).padStart(2, '0')
+    const min = String(d.getMinutes()).padStart(2, '0')
+    return `${y}-${m}-${day} ${h}:${min}`
+  } catch {
+    return ''
+  }
+}
+
 // 文本工具
 const getLocalizedText = (fieldValue) => {
   if (!fieldValue) return ''
@@ -387,7 +421,11 @@ const getLocalizedText = (fieldValue) => {
       return fieldValue
     }
   }
-  return fieldValue['zh-CN'] || fieldValue['zh_CN'] || fieldValue['en-US'] || fieldValue['en_US'] || fieldValue.en || ''
+  if (props.locale === 'zh-CN') {
+    return fieldValue['zh-CN'] || fieldValue['zh_CN'] || fieldValue['en-US'] || fieldValue['en_US'] || fieldValue.en || ''
+  } else {
+    return fieldValue['en-US'] || fieldValue['en_US'] || fieldValue['en'] || fieldValue['zh-CN'] || fieldValue['zh_CN'] || ''
+  }
 }
 
 const getRoleName = (role) => getLocalizedText(role.role_name) || role.id
@@ -414,14 +452,17 @@ const loadData = async () => {
     const res = await axios.get(`/swimlane/templates/${props.templateId}`)
     if (res.data.success) {
       templateData.value = res.data.data
-      // 数据加载后自动适配屏幕
-      setTimeout(() => fitToScreen(), 100)
     }
   } catch (err) {
     console.error('加载泳道图模板失败:', err)
   } finally {
     loading.value = false
   }
+}
+
+// 窗口大小变化时重置缩放（默认就是适应屏幕）
+const handleResize = () => {
+  // SVG 自带 viewBox 自适应，无需额外处理
 }
 
 // 计算布局
@@ -780,30 +821,18 @@ const layout = computed(() => {
 })
 
 // 缩放
-const zoomIn = () => { zoomLevel.value = Math.min(zoomLevel.value * 1.2, 3); applyZoom() }
-const zoomOut = () => { zoomLevel.value = Math.max(zoomLevel.value / 1.2, 0.3); applyZoom() }
-const resetZoom = () => { zoomLevel.value = 1; applyZoom() }
+const zoomIn = () => { zoomLevel.value = Math.min(zoomLevel.value * 1.2, 3) }
+const zoomOut = () => { zoomLevel.value = Math.max(zoomLevel.value / 1.2, 0.3) }
+const resetZoom = () => { zoomLevel.value = 1 }
+const fitToScreen = () => { zoomLevel.value = 1 }
 
-const applyZoom = () => {
-  if (canvasRef.value) {
-    const svg = canvasRef.value.querySelector('svg')
-    if (svg) {
-      svg.style.transform = `scale(${zoomLevel.value})`
-      svg.style.transformOrigin = 'top left'
-    }
-  }
-}
-
-const fitToScreen = () => {
-  if (canvasRef.value && layout.value) {
-    const containerWidth = canvasRef.value.clientWidth - 40
-    const scale = containerWidth / layout.value.width
-    zoomLevel.value = Math.min(scale, 1)
-    applyZoom()
-  }
-}
-
-onMounted(() => { loadData() })
+onMounted(() => {
+  loadData()
+  window.addEventListener('resize', handleResize)
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+})
 watch(() => props.templateId, loadData)
 </script>
 
@@ -873,11 +902,18 @@ watch(() => props.templateId, loadData)
   background: var(--bg-tertiary);
 }
 
+.svg-container {
+  min-width: 100%;
+  transform-origin: top left;
+}
+
 .swimlane-svg {
+  width: 100%;
+  height: auto;
+  display: block;
   background: var(--bg-card);
   border-radius: 8px;
   box-shadow: var(--shadow);
-  transition: transform 0.2s ease;
 }
 
 .node-group {

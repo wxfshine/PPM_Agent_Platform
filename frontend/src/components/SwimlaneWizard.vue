@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="dialogVisible"
-    :title="isEditMode ? '编辑泳道图模板' : '创建泳道图模板向导'"
+    :title="isEditMode ? '编辑泳道图模板' : isCopyMode ? '从现有模板创建泳道图' : '创建泳道图模板向导'"
     width="90%"
     class="wizard-dialog"
     @close="handleClose"
@@ -531,13 +531,15 @@ import axios from '../api/axios'
 const props = defineProps({
   modelValue: Boolean,
   projectId: String,
-  editTemplateId: String
+  editTemplateId: String,
+  sourceTemplateId: String
 })
 
 const emit = defineEmits(['update:modelValue', 'created', 'updated'])
 
-// 是否编辑模式
+// 模式判断
 const isEditMode = computed(() => !!props.editTemplateId)
+const isCopyMode = computed(() => !!props.sourceTemplateId && !props.editTemplateId)
 
 // 对话框显示控制
 const dialogVisible = computed({
@@ -1316,6 +1318,8 @@ const initWizard = async () => {
 
   if (isEditMode.value && props.editTemplateId) {
     await loadTemplateForEdit(props.editTemplateId)
+  } else if (isCopyMode.value && props.sourceTemplateId) {
+    await loadTemplateForCopy(props.sourceTemplateId)
   }
 }
 
@@ -1410,12 +1414,14 @@ const loadTemplateForEdit = async (templateId) => {
           snCn = s.stage_name['zh-CN'] || s.stage_name['zh_CN'] || ''
           snEn = s.stage_name['en-US'] || s.stage_name['en_US'] || ''
         }
+        // 判断是否全部为默认分支：所有分支的branch_id都为${stage_id}_default
+        const isAllDefault = branches.length > 0 && branches.every(b => b.branch_id === `${s.stage_id}_default`)
         return {
           stage_id: s.stage_id,
           name_cn: snCn,
           name_en: snEn,
           order: s.order || si + 1,
-          has_branches: branches.length > 0,
+          has_branches: branches.length > 0 && !isAllDefault,
           branches
         }
       })
@@ -1465,6 +1471,19 @@ const loadTemplateForEdit = async (templateId) => {
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '加载模板失败')
   }
+}
+
+const loadTemplateForCopy = async (sourceTemplateId) => {
+  // 复用编辑加载逻辑
+  await loadTemplateForEdit(sourceTemplateId)
+  // 清除模板ID，强制生成新ID
+  draftTemplateId.value = ''
+  // 在名称后添加"（副本）"提示用户
+  form.value.template_name = form.value.template_name + '（副本）'
+  if (form.value.template_name_en) {
+    form.value.template_name_en = form.value.template_name_en + ' (Copy)'
+  }
+  ElMessage.success('已加载现有模板数据，请按需修改后保存')
 }
 
 watch(() => props.modelValue, (val) => {

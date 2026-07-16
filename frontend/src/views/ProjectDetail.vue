@@ -106,6 +106,9 @@
         <el-button v-if="canManage" type="primary" size="small" :icon="Plus" @click="goToCreateTemplate" style="margin-left: 12px;">
           新建泳道图
         </el-button>
+        <el-button v-if="canManage && selectedTemplateId" type="success" size="small" :icon="CopyDocument" @click="goToCopyTemplate" style="margin-left: 8px;">
+          从现有模板创建
+        </el-button>
       </div>
     </el-card>
 
@@ -274,6 +277,14 @@
     :project-id="projectId"
     @created="handleWizardCreated"
   />
+
+  <!-- 从现有模板复制向导 -->
+  <swimlane-wizard
+    v-model="copyWizardVisible"
+    :project-id="projectId"
+    :source-template-id="selectedTemplateId"
+    @created="handleWizardCreated"
+  />
 </div>
 </template>
 
@@ -281,7 +292,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, Edit, Plus } from '@element-plus/icons-vue'
+import { ArrowLeft, Edit, Plus, CopyDocument } from '@element-plus/icons-vue'
 import { useUserStore } from '../stores/user'
 import axios from '../api/axios'
 import IterationSchedule from '../components/IterationSchedule.vue'
@@ -308,6 +319,7 @@ const currentTemplate = ref(null)
 
 // 泳道图创建向导
 const wizardVisible = ref(false)
+const copyWizardVisible = ref(false)
 
 // 编辑相关
 const editDialogVisible = ref(false)
@@ -412,9 +424,19 @@ const goToCreateTemplate = () => {
   wizardVisible.value = true
 }
 
+// 从现有模板创建
+const goToCopyTemplate = () => {
+  if (!selectedTemplateId.value) {
+    ElMessage.warning('请先选择一个泳道图模板')
+    return
+  }
+  copyWizardVisible.value = true
+}
+
 // 泳道图创建成功回调
 const handleWizardCreated = async () => {
   wizardVisible.value = false
+  copyWizardVisible.value = false
   ElMessage.success('泳道图创建成功')
   // 重新加载模板列表
   await loadSwimlaneTemplates()
