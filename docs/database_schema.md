@@ -1,502 +1,723 @@
-# PPM Agent Platform 数据库文档
+# PPM Agent Platform 数据库 Schema
 
-## 1. 数据库概览
+## 1. 数据库概述
 
-- **数据库类型**: MySQL 8.0
-- **字符集**: utf8mb4
-- **排序规则**: utf8mb4_unicode_ci
-- **ORM框架**: SQLAlchemy 2.0
+PPM Agent Platform 使用 MySQL 5.7+/8.0 作为数据库，采用分表设计，共包含以下几大类表：
 
-## 2. 表清单
+| 分类 | 表数量 | 说明 |
+|------|--------|------|
+| 用户权限 | 5 | user, user_role, permission, role_permission, project_member |
+| 核心业务 | 6 | project, iteration, iteration_instance, process_node, node_task_config, task_instance |
+| 邮件相关 | 2 | project_email_config, email_raw_message |
+| 泳道图 | 9 | swimlane_template, swimlane_role, swimlane_stage, swimlane_branch, swimlane_node, swimlane_edge, swimlane_artifact, swimlane_node_instance, swimlane_visualization |
+| 权限扩展 | 2 | user_project_role, project_permission |
 
-### 2.1 核心业务表
+---
 
-| 序号 | 表名 | 说明 |
-|------|------|------|
-| 1 | user | 用户表 |
-| 2 | project | 项目表 |
-| 3 | monthly_iteration | 迭代表 |
-| 4 | process_node | 流程节点表 |
-| 5 | node_status_history | 节点状态历史表 |
-| 6 | task_progress | 任务进度表 |
-| 7 | risk_record | 风险记录表 |
-| 8 | approval_record | 审批记录表 |
-| 9 | tfs_sync_log | TFS同步日志表 |
+## 2. 用户权限表
 
-### 2.2 用户权限表
+### 2.1 user 表
 
-| 序号 | 表名 | 说明 |
-|------|------|------|
-| 10 | project_manager | 项目经理关联表 |
-| 11 | project_member | 项目成员关联表 |
-
-### 2.3 泳道图表
-
-| 序号 | 表名 | 说明 |
-|------|------|------|
-| 12 | swimlane_template | 泳道图模板表 |
-| 13 | project_swimlane | 项目泳道图关联表 |
-| 14 | swimlane_role | 泳道角色表 |
-| 15 | swimlane_stage | 泳道阶段表 |
-| 16 | swimlane_branch | 泳道分支表 |
-| 17 | swimlane_node | 泳道节点表 |
-| 18 | swimlane_edge | 泳道边表 |
-| 19 | swimlane_artifact | 泳道产物表 |
-
-### 2.4 扩展表
-
-| 序号 | 表名 | 说明 |
-|------|------|------|
-| 20 | swimlane_node_instance | 泳道节点实例表 |
-| 21 | task | 任务表 |
-| 22 | iteration_schedule_config | 迭代周期配置表 |
-
-**总计**: 22张表
-
-## 3. 表结构详情
-
-### 3.1 用户表 (user)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| user_id | VARCHAR(50) | UNIQUE, NOT NULL | 用户ID |
-| user_name | VARCHAR(100) | NOT NULL | 用户名 |
-| email | VARCHAR(255) | UNIQUE, NOT NULL, INDEX | 邮箱 |
-| password_hash | VARCHAR(255) | NOT NULL | 密码哈希 |
-| role_level | ENUM('admin','pm','member') | NOT NULL, INDEX | 角色等级 |
-| department | VARCHAR(100) | | 部门 |
-| position | VARCHAR(100) | | 职位 |
-| phone | VARCHAR(20) | | 电话 |
-| is_active | BOOLEAN | DEFAULT TRUE, INDEX | 是否激活 |
-| last_login_time | DATETIME | | 最后登录时间 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.2 项目表 (project)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| project_id | VARCHAR(50) | UNIQUE, NOT NULL | 项目ID |
-| project_name | VARCHAR(200) | NOT NULL | 项目名称 |
-| owner | VARCHAR(50) | NOT NULL | 负责人 |
-| project_desc | TEXT | | 项目描述 |
-| status | ENUM | NOT NULL | 项目状态 |
-| tfs_project | VARCHAR(50) | | TFS项目标识 |
-| created_by | VARCHAR(50) | | 创建人 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.3 迭代表 (monthly_iteration)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| iteration_id | VARCHAR(50) | UNIQUE, NOT NULL, INDEX | 迭代ID |
-| project_id | VARCHAR(50) | FK, NOT NULL, INDEX | 项目ID |
-| iteration_name | VARCHAR(200) | NOT NULL | 迭代名称 |
-| iteration_desc | TEXT | | 迭代描述 |
-| owner | VARCHAR(50) | NOT NULL | 负责人 |
-| status | ENUM | NOT NULL, INDEX | 迭代状态 |
-| start_date | DATE | | 开始日期 |
-| end_date | DATE | | 结束日期 |
-| created_by | VARCHAR(50) | | 创建人 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.4 流程节点表 (process_node)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| node_id | VARCHAR(50) | UNIQUE, NOT NULL | 节点ID |
-| iteration_id | VARCHAR(50) | FK, INDEX | 迭代ID |
-| node_name | VARCHAR(200) | NOT NULL | 节点名称 |
-| node_type | VARCHAR(50) | | 节点类型 |
-| status | ENUM | NOT NULL, INDEX | 节点状态 |
-| assignee | VARCHAR(50) | INDEX | 负责人 |
-| planned_start_date | DATE | | 计划开始日期 |
-| planned_end_date | DATE | | 计划结束日期 |
-| actual_start_date | DATE | | 实际开始日期 |
-| actual_end_date | DATE | | 实际结束日期 |
-| progress | INT | DEFAULT 0 | 进度百分比 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.5 节点状态历史表 (node_status_history)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| node_id | VARCHAR(50) | FK, INDEX | 节点ID |
-| old_status | ENUM | | 原状态 |
-| new_status | ENUM | NOT NULL | 新状态 |
-| changed_by | VARCHAR(50) | | 变更人 |
-| change_reason | TEXT | | 变更原因 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 变更时间 |
-
-### 3.6 任务进度表 (task_progress)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| node_id | VARCHAR(50) | FK, INDEX | 节点ID |
-| completed_count | INT | DEFAULT 0 | 完成数量 |
-| total_count | INT | DEFAULT 0 | 总数量 |
-| completed_items | JSON | | 完成项详情 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.7 风险记录表 (risk_record)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| risk_id | VARCHAR(50) | UNIQUE, NOT NULL | 风险ID |
-| project_id | VARCHAR(50) | FK, INDEX | 项目ID |
-| iteration_id | VARCHAR(50) | FK, INDEX | 迭代ID |
-| risk_title | VARCHAR(200) | NOT NULL | 风险标题 |
-| risk_level | ENUM | NOT NULL | 风险等级 |
-| risk_status | ENUM | NOT NULL | 风险状态 |
-| risk_desc | TEXT | | 风险描述 |
-| mitigation_plan | TEXT | | 应对措施 |
-| assignee | VARCHAR(50) | | 负责人 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.8 审批记录表 (approval_record)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| approval_id | VARCHAR(50) | UNIQUE, NOT NULL | 审批ID |
-| project_id | VARCHAR(50) | FK, INDEX | 项目ID |
-| approval_type | ENUM | NOT NULL | 审批类型 |
-| approval_title | VARCHAR(200) | NOT NULL | 审批标题 |
-| applicant | VARCHAR(50) | NOT NULL | 申请人 |
-| approver | VARCHAR(50) | | 审批人 |
-| status | ENUM | NOT NULL | 审批状态 |
-| apply_reason | TEXT | | 申请理由 |
-| approval_comment | TEXT | | 审批意见 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.9 TFS同步日志表 (tfs_sync_log)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| log_id | VARCHAR(50) | UNIQUE, NOT NULL | 日志ID |
-| project_id | VARCHAR(50) | FK, INDEX | 项目ID |
-| sync_type | ENUM | NOT NULL | 同步类型 |
-| tfs_work_item_id | VARCHAR(50) | INDEX | TFS工作项ID |
-| local_record_id | VARCHAR(50) | | 本地记录ID |
-| sync_direction | ENUM | NOT NULL | 同步方向 |
-| sync_status | ENUM | NOT NULL | 同步状态 |
-| error_message | TEXT | | 错误信息 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.10 项目经理关联表 (project_manager)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| project_id | VARCHAR(50) | FK, NOT NULL, INDEX | 项目ID |
-| user_id | VARCHAR(50) | FK, NOT NULL, INDEX | 用户ID |
-| is_primary | BOOLEAN | DEFAULT FALSE | 是否主要PM |
-| assigned_by | VARCHAR(50) | | 指派人 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| assigned_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 分配时间 |
-
-### 3.11 项目成员关联表 (project_member)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| project_id | VARCHAR(50) | FK, NOT NULL, INDEX | 项目ID |
-| user_id | VARCHAR(50) | FK, NOT NULL, INDEX | 用户ID |
-| role_in_project | VARCHAR(50) | | 项目角色 |
-| swimlane_role_id | VARCHAR(50) | | 泳道图角色ID |
-| is_active | BOOLEAN | DEFAULT TRUE | 是否激活 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| joined_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 加入时间 |
-
-### 3.12 泳道图模板表 (swimlane_template)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| template_id | VARCHAR(50) | UNIQUE, NOT NULL | 模板ID |
-| template_name | VARCHAR(200) | NOT NULL | 模板名称 |
-| version | VARCHAR(20) | NOT NULL | 版本号 |
-| description | TEXT | | 模板描述 |
-| is_default | BOOLEAN | DEFAULT FALSE | 是否默认 |
-| meta | JSON | | 元数据 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.13 项目泳道图关联表 (project_swimlane)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| project_id | VARCHAR(50) | FK, NOT NULL, INDEX | 项目ID |
-| template_id | VARCHAR(50) | FK, NOT NULL, INDEX | 模板ID |
-| config | JSON | | 配置信息 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-
-### 3.14 泳道角色表 (swimlane_role)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| role_id | VARCHAR(50) | NOT NULL | 角色ID |
-| template_id | VARCHAR(50) | FK, INDEX | 模板ID |
-| role_name | VARCHAR(100) | NOT NULL | 角色名称 |
-| short_name | VARCHAR(50) | | 角色简称 |
-| order | INT | DEFAULT 0 | 排序 |
-| description | TEXT | | 角色描述 |
-
-### 3.15 泳道阶段表 (swimlane_stage)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| stage_id | VARCHAR(50) | NOT NULL | 阶段ID |
-| template_id | VARCHAR(50) | FK, INDEX | 模板ID |
-| stage_name | VARCHAR(100) | NOT NULL | 阶段名称 |
-| order | INT | DEFAULT 0 | 排序 |
-| description | TEXT | | 阶段描述 |
-
-### 3.16 泳道分支表 (swimlane_branch)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| branch_id | VARCHAR(50) | NOT NULL | 分支ID |
-| stage_id | VARCHAR(50) | FK, INDEX | 阶段ID |
-| branch_name | VARCHAR(100) | NOT NULL | 分支名称 |
-| order | INT | DEFAULT 0 | 排序 |
-| description | TEXT | | 分支描述 |
-
-### 3.17 泳道节点表 (swimlane_node)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| node_id | VARCHAR(50) | UNIQUE, NOT NULL | 节点ID |
-| template_id | VARCHAR(50) | FK, INDEX | 模板ID |
-| role_id | VARCHAR(50) | FK, INDEX | 角色ID |
-| stage_id | VARCHAR(50) | FK, INDEX | 阶段ID |
-| branch_id | VARCHAR(50) | FK, INDEX | 分支ID |
-| order | INT | DEFAULT 0 | 排序 |
-| node_type | VARCHAR(50) | | 节点类型 |
-| title | JSON | | 标题（多语言） |
-| description | TEXT | | 节点描述 |
-| outputs | JSON | | 输出产物 |
-| output_ids | JSON | | 输出ID列表 |
-| links | JSON | | 关联链接 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-
-### 3.18 泳道边表 (swimlane_edge)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| edge_id | VARCHAR(50) | UNIQUE, NOT NULL | 边ID |
-| template_id | VARCHAR(50) | FK, INDEX | 模板ID |
-| from_node_id | VARCHAR(50) | FK | 起始节点ID |
-| to_node_id | VARCHAR(50) | FK | 目标节点ID |
-| edge_type | VARCHAR(50) | | 边类型 |
-| label | VARCHAR(100) | | 边标签 |
-| source_side | VARCHAR(50) | | 源边侧 |
-| target_side | VARCHAR(50) | | 目标边侧 |
-
-### 3.19 泳道产物表 (swimlane_artifact)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| id | INT | PK, AUTO_INCREMENT | 主键 |
-| artifact_id | VARCHAR(50) | UNIQUE, NOT NULL | 产物ID |
-| template_id | VARCHAR(50) | FK, INDEX | 模板ID |
-| artifact_name | VARCHAR(200) | NOT NULL | 产物名称 |
-| artifact_type | VARCHAR(50) | | 产物类型 |
-| description | TEXT | | 产物描述 |
-| required | BOOLEAN | DEFAULT TRUE | 是否必需 |
-
-### 3.20 泳道节点实例表 (swimlane_node_instance)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| instance_id | VARCHAR(50) | UNIQUE, NOT NULL | 实例ID |
-| iteration_id | VARCHAR(50) | FK, INDEX | 迭代ID |
-| template_node_id | VARCHAR(50) | FK, INDEX | 模板节点ID |
-| swimlane_node_id | VARCHAR(50) | FK, INDEX | 泳道节点ID |
-| status | ENUM | NOT NULL, INDEX | 实例状态 |
-| actual_start_time | DATETIME | | 实际开始时间 |
-| actual_end_time | DATETIME | | 实际结束时间 |
-| assignee | VARCHAR(50) | INDEX | 负责人 |
-| completed_count | INT | DEFAULT 0 | 完成数量 |
-| total_count | INT | DEFAULT 0 | 总数量 |
-| links | JSON | | 关联链接 |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.21 任务表 (task)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| task_id | VARCHAR(50) | UNIQUE, NOT NULL | 任务ID |
-| node_instance_id | VARCHAR(50) | FK, INDEX | 节点实例ID |
-| iteration_id | VARCHAR(50) | FK, INDEX | 迭代ID |
-| task_name | VARCHAR(200) | NOT NULL | 任务名称 |
-| task_type | VARCHAR(50) | | 任务类型 |
-| status | ENUM | NOT NULL, INDEX | 任务状态 |
-| assignee | VARCHAR(50) | INDEX | 执行人 |
-| start_time | DATETIME | | 开始时间 |
-| end_time | DATETIME | | 结束时间 |
-| tfs_task_id | VARCHAR(50) | INDEX | TFS任务ID |
-| tfs_status | VARCHAR(50) | | TFS状态 |
-| description | TEXT | | 任务描述 |
-| output_file_id | VARCHAR(50) | | 输出文件ID |
-| is_deleted | BOOLEAN | DEFAULT FALSE | 软删除标记 |
-| created_at | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
-| updated_at | DATETIME | ON UPDATE CURRENT_TIMESTAMP | 更新时间 |
-
-### 3.22 迭代周期配置表 (iteration_schedule_config)
-
-| 字段名 | 类型 | 约束 | 说明 |
-|--------|------|------|------|
-| config_id | VARCHAR(50) | UNIQUE, NOT NULL | 配置ID |
-| project_id | VARCHAR(50) | FK, UNIQUE | 项目ID |
-| schedule_type | ENUM | NOT NULL, INDEX | 周期类型 |
-| start_day | INT | | 开始日期 |
-| end_day | INT | | 结束日期 |
-| custom_config | JSON | | 自定义配置 |
-
-## 4. 索引设计
-
-### 4.1 主键索引
-所有表都有主键索引 `id`
-
-### 4.2 唯一索引
-- user: user_id, email
-- project: project_id
-- iteration: iteration_id
-- task: task_id
-- swimlane_template: template_id
-- swimlane_node: node_id
-- swimlane_edge: edge_id
-- swimlane_node_instance: instance_id
-
-### 4.3 外键索引
-- iteration: project_id
-- process_node: iteration_id
-- task: node_instance_id, iteration_id
-- swimlane_node: template_id, role_id, stage_id
-- project_manager: project_id, user_id
-- project_member: project_id, user_id
-
-## 5. 关系图
-
-```
-User (1) ────── (N) ProjectManager ────── (N) Project
-  │                                              │
-  │                                              │
-  └──────── (N) ProjectMember ───────────────────┘
-                            │
-                            ▼
-                      MonthlyIteration (1)
-                            │
-                            ▼
-                      ProcessNode (N)
-                            │
-                            ▼
-                      Task (N)
+```sql
+CREATE TABLE `user` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '用户ID',
+  `email` VARCHAR(255) NOT NULL UNIQUE COMMENT '邮箱（登录账号）',
+  `password_hash` VARCHAR(512) NOT NULL COMMENT '密码哈希（Argon2id）',
+  `username` VARCHAR(100) DEFAULT NULL COMMENT '用户名',
+  `department` VARCHAR(100) DEFAULT NULL COMMENT '部门',
+  `position` VARCHAR(100) DEFAULT NULL COMMENT '职位',
+  `is_active` TINYINT(1) DEFAULT 1 COMMENT '是否激活',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户表';
 ```
 
+**字段说明**:
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| id | VARCHAR(64) | 用户唯一标识，UUID格式 |
+| email | VARCHAR(255) | 邮箱地址，作为登录账号，唯一约束 |
+| password_hash | VARCHAR(512) | Argon2id哈希后的密码 |
+| username | VARCHAR(100) | 显示名称 |
+| department | VARCHAR(100) | 所属部门 |
+| position | VARCHAR(100) | 职位 |
+
+### 2.2 user_role 表
+
+```sql
+CREATE TABLE `user_role` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '主键ID',
+  `user_id` VARCHAR(64) NOT NULL COMMENT '用户ID',
+  `role_id` VARCHAR(64) NOT NULL COMMENT '角色ID',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_user_role_user_id` (`user_id`),
+  INDEX `idx_user_role_role_id` (`role_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户角色关联表';
 ```
-SwimlaneTemplate (1)
-       │
-       ├──── (N) SwimlaneRole
-       ├──── (N) SwimlaneStage ─── (N) SwimlaneBranch
-       ├──── (N) SwimlaneNode ─── (N) SwimlaneEdge
-       └──── (N) SwimlaneArtifact
+
+### 2.3 permission 表
+
+```sql
+CREATE TABLE `permission` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '权限ID',
+  `name` VARCHAR(100) NOT NULL COMMENT '权限名称',
+  `code` VARCHAR(100) NOT NULL UNIQUE COMMENT '权限编码',
+  `description` VARCHAR(500) DEFAULT NULL COMMENT '权限描述',
+  `resource_type` VARCHAR(50) DEFAULT NULL COMMENT '资源类型',
+  `resource_action` VARCHAR(50) DEFAULT NULL COMMENT '资源操作',
+  `is_active` TINYINT(1) DEFAULT 1 COMMENT '是否激活',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='权限定义表';
 ```
 
-## 6. 枚举值
+### 2.4 role_permission 表
 
-### 6.1 项目状态 (ProjectStatus)
-- NOT_STARTED: 未开始
-- IN_PROGRESS: 进行中
-- ON_HOLD: 暂停
-- COMPLETED: 已完成
-- CANCELLED: 已取消
+```sql
+CREATE TABLE `role_permission` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '主键ID',
+  `role_id` VARCHAR(64) NOT NULL COMMENT '角色ID',
+  `permission_id` VARCHAR(64) NOT NULL COMMENT '权限ID',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_role_permission_role_id` (`role_id`),
+  INDEX `idx_role_permission_permission_id` (`permission_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色权限关联表';
+```
 
-### 6.2 迭代状态 (IterationStatus)
-- NOT_STARTED: 未开始
-- IN_PROGRESS: 进行中
-- COMPLETED: 已完成
-- CANCELLED: 已取消
+### 2.5 project_member 表
 
-### 6.3 节点状态 (NodeStatus)
-- NOT_STARTED: 未开始
-- IN_PROGRESS: 进行中
-- COMPLETED: 已完成
-- BLOCKED: 已阻塞
-- CANCELLED: 已取消
-- ERROR: 异常
+```sql
+CREATE TABLE `project_member` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '主键ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `user_id` VARCHAR(64) NOT NULL COMMENT '用户ID',
+  `role` VARCHAR(50) NOT NULL COMMENT '项目角色（admin/pm/member）',
+  `is_active` TINYINT(1) DEFAULT 1 COMMENT '是否激活',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_project_member_project_id` (`project_id`),
+  INDEX `idx_project_member_user_id` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目成员表';
+```
 
-### 6.4 节点实例状态 (NodeInstanceStatus)
-- PLANNED: 计划中（灰色）
-- ACTIVE: 进行中（蓝色）
-- COMPLETED: 已完成（绿色）
-- BLOCKED: 已阻塞（红色）
-- ERROR: 异常（橙色）
+---
 
-### 6.5 任务状态 (ExtensionTaskStatus)
-- PENDING: 待处理
-- IN_PROGRESS: 进行中
-- COMPLETED: 已完成
-- FAILED: 失败
-- CANCELLED: 已取消
+## 3. 核心业务表
 
-### 6.6 风险等级 (RiskLevel)
-- LOW: 低
-- MEDIUM: 中
-- HIGH: 高
-- CRITICAL: 严重
+### 3.1 project 表
 
-### 6.7 审批类型 (ApprovalType)
-- LEAVE: 请假
-- EXPENSE: 报销
-- OVERTIME: 加班
-- PURCHASE: 采购
-- CUSTOM: 自定义
+```sql
+CREATE TABLE `project` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '项目ID',
+  `name` VARCHAR(255) NOT NULL COMMENT '项目名称',
+  `description` TEXT DEFAULT NULL COMMENT '项目描述',
+  `owner_id` VARCHAR(64) NOT NULL COMMENT '项目所有者ID',
+  `status` VARCHAR(50) DEFAULT 'active' COMMENT '项目状态（active/archived）',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_project_owner_id` (`owner_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目表';
+```
 
-### 6.8 迭代周期类型 (ScheduleType)
-- WEEKLY: 周迭代
-- MONTHLY: 月迭代
-- YEARLY: 年迭代
-- CUSTOM: 自定义
+### 3.2 iteration 表
 
-## 7. 软删除
+```sql
+CREATE TABLE `iteration` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '迭代ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `name` VARCHAR(255) NOT NULL COMMENT '迭代名称',
+  `description` TEXT DEFAULT NULL COMMENT '迭代描述',
+  `schedule_type` VARCHAR(50) NOT NULL COMMENT '迭代类型（weekly/monthly/yearly/custom）',
+  `start_date` DATE NOT NULL COMMENT '开始日期',
+  `end_date` DATE NOT NULL COMMENT '结束日期',
+  `status` VARCHAR(50) DEFAULT 'active' COMMENT '迭代状态（active/completed）',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_iteration_project_id` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='迭代表';
+```
 
-所有业务表都包含 `is_deleted` 字段，默认值为 `FALSE`。删除操作执行软删除，仅更新此字段为 `TRUE`。
+### 3.3 iteration_instance 表
 
-## 8. 时间戳
+```sql
+CREATE TABLE `iteration_instance` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '迭代实例ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `iteration_id` VARCHAR(64) DEFAULT NULL COMMENT '关联迭代ID',
+  `instance_id` VARCHAR(100) NOT NULL UNIQUE COMMENT '实例标识（iter_{type}_{period}_{project}）',
+  `name` VARCHAR(255) NOT NULL COMMENT '实例名称',
+  `schedule_type` VARCHAR(50) NOT NULL COMMENT '调度类型（weekly/monthly/yearly/custom）',
+  `start_date` DATE NOT NULL COMMENT '开始日期',
+  `end_date` DATE NOT NULL COMMENT '结束日期',
+  `status` VARCHAR(50) DEFAULT 'active' COMMENT '状态（active/completed）',
+  `template_id` VARCHAR(64) DEFAULT NULL COMMENT '关联泳道图模板ID',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_iteration_instance_project_id` (`project_id`),
+  INDEX `idx_iteration_instance_instance_id` (`instance_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='迭代实例表';
+```
 
-所有表都包含 `created_at` 字段，部分表还包含 `updated_at` 字段用于跟踪最后修改时间。
+**实例ID格式**: `iter_{type}_{period}_{project}`
+- 示例: `iter_monthly_202607_cmit_kb_update`
+- 说明: 由迭代类型、周期标识、项目ID组合而成，全局唯一
+
+### 3.4 process_node 表
+
+```sql
+CREATE TABLE `process_node` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '节点ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `template_id` VARCHAR(64) DEFAULT NULL COMMENT '关联泳道图模板ID',
+  `node_id` VARCHAR(64) NOT NULL COMMENT '泳道图节点ID',
+  `node_type` VARCHAR(50) DEFAULT 'task' COMMENT '节点类型（task/review/decision/milestone/output）',
+  `title` TEXT NOT NULL COMMENT '节点标题（JSON格式，多语言）',
+  `description` TEXT DEFAULT NULL COMMENT '节点描述',
+  `status` VARCHAR(50) DEFAULT 'pending' COMMENT '节点状态（pending/active/completed/blocked）',
+  `priority` INT DEFAULT 0 COMMENT '优先级',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_process_node_project_id` (`project_id`),
+  INDEX `idx_process_node_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='流程节点表';
+```
+
+### 3.5 node_task_config 表
+
+```sql
+CREATE TABLE `node_task_config` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '配置ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '泳道图模板ID',
+  `node_id` VARCHAR(64) NOT NULL COMMENT '节点ID',
+  `config_name` VARCHAR(255) NOT NULL COMMENT '配置名称',
+  `email_parsing_mode` VARCHAR(50) DEFAULT 'keyword' COMMENT '邮件解析模式（keyword/template）',
+  `email_keywords` TEXT DEFAULT NULL COMMENT '关键词列表（JSON数组）',
+  `email_template_pattern` TEXT DEFAULT NULL COMMENT '结构化模板规则（JSON格式）',
+  `email_status_mapping` TEXT DEFAULT NULL COMMENT '状态映射规则（JSON格式）',
+  `is_active` TINYINT(1) DEFAULT 1 COMMENT '是否启用',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_node_task_config_project_id` (`project_id`),
+  INDEX `idx_node_task_config_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='节点任务配置表';
+```
+
+**email_template_pattern 结构**:
+```json
+{
+  "block_separator": "==========",
+  "sample_email_text": "当前节点名称: 发布准备\\n当前节点状态：已完成",
+  "fields": [
+    {
+      "field_name": "node_name",
+      "label_prefix": "当前节点名称:",
+      "value_type": "string",
+      "required": true
+    },
+    {
+      "field_name": "node_status",
+      "label_prefix": "当前节点状态：",
+      "value_type": "string",
+      "required": true
+    }
+  ]
+}
+```
+
+**email_status_mapping 结构**:
+```json
+{
+  "进行中": "active",
+  "已完成": "completed",
+  "阻塞": "blocked",
+  "待开始": "pending"
+}
+```
+
+### 3.6 task_instance 表
+
+```sql
+CREATE TABLE `task_instance` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '任务实例ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '泳道图模板ID',
+  `node_id` VARCHAR(64) NOT NULL COMMENT '节点ID',
+  `node_task_config_id` VARCHAR(64) NOT NULL COMMENT '关联任务配置ID',
+  `iteration_instance_id` VARCHAR(64) DEFAULT NULL COMMENT '关联迭代实例ID',
+  `email_id` VARCHAR(64) DEFAULT NULL COMMENT '关联邮件ID',
+  `status` VARCHAR(50) DEFAULT 'pending' COMMENT '任务状态（pending/active/completed/blocked）',
+  `raw_data` TEXT DEFAULT NULL COMMENT '原始数据（邮件解析结果，JSON格式，包含received_time）',
+  `actual_start_date` DATETIME DEFAULT NULL COMMENT '实际开始时间',
+  `actual_end_date` DATETIME DEFAULT NULL COMMENT '实际结束时间（系统处理时间）',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_task_instance_project_id` (`project_id`),
+  INDEX `idx_task_instance_node_id` (`node_id`),
+  INDEX `idx_task_instance_node_task_config_id` (`node_task_config_id`),
+  INDEX `idx_task_instance_iteration_instance_id` (`iteration_instance_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='任务实例表';
+```
+
+**raw_data 结构（邮件解析结果）**:
+```json
+{
+  "received_time": "2026-07-15T14:30:00",
+  "subject": "关于发布准备进度汇报",
+  "sender": "wangjh@cmgos.com",
+  "parsed_fields": {
+    "node_name": "发布准备",
+    "node_status": "已完成",
+    "同步日期": "2026-07-15",
+    "汇报人": "Wang Jianheng",
+    "汇报人邮箱": "wangjh@cmgos.com"
+  }
+}
+```
+
+**节点完成时间计算规则**:
+1. 从任务实例的 `raw_data` 中提取 `received_time`（邮件接收时间）
+2. 如果 `raw_data` 为字符串格式，先解析为JSON对象
+3. 如果邮件接收时间不存在，使用 `actual_end_date`（系统处理时间）
+4. 取所有已完成任务中**最早**的时间作为节点完成时间
+
+---
+
+## 4. 邮件相关表
+
+### 4.1 project_email_config 表
+
+```sql
+CREATE TABLE `project_email_config` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '配置ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `email_address` VARCHAR(255) NOT NULL COMMENT '邮箱地址',
+  `email_password` TEXT NOT NULL COMMENT '邮箱密码（Fernet加密）',
+  `imap_server` VARCHAR(100) DEFAULT NULL COMMENT 'IMAP服务器',
+  `imap_port` INT DEFAULT 993 COMMENT 'IMAP端口',
+  `smtp_server` VARCHAR(100) DEFAULT NULL COMMENT 'SMTP服务器',
+  `smtp_port` INT DEFAULT 587 COMMENT 'SMTP端口',
+  `sync_interval` INT DEFAULT 30 COMMENT '同步间隔（分钟），必须为5/15/30/60之一',
+  `is_active` TINYINT(1) DEFAULT 1 COMMENT '是否启用',
+  `is_default` TINYINT(1) DEFAULT 0 COMMENT '是否默认配置',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_project_email_config_project_id` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目邮箱配置表';
+```
+
+### 4.2 email_raw_message 表
+
+```sql
+CREATE TABLE `email_raw_message` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '邮件ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `iteration_instance_id` VARCHAR(64) DEFAULT NULL COMMENT '关联迭代实例ID',
+  `message_id` VARCHAR(500) DEFAULT NULL COMMENT '邮件原始Message-ID',
+  `subject` VARCHAR(500) DEFAULT NULL COMMENT '邮件主题',
+  `sender` VARCHAR(255) DEFAULT NULL COMMENT '发件人',
+  `sender_email` VARCHAR(255) DEFAULT NULL COMMENT '发件人邮箱',
+  `recipient` VARCHAR(255) DEFAULT NULL COMMENT '收件人',
+  `received_time` DATETIME DEFAULT NULL COMMENT '邮件接收时间',
+  `body` LONGTEXT DEFAULT NULL COMMENT '邮件正文',
+  `body_html` LONGTEXT DEFAULT NULL COMMENT 'HTML正文',
+  `attachments` TEXT DEFAULT NULL COMMENT '附件列表（JSON格式）',
+  `is_processed` TINYINT(1) DEFAULT 0 COMMENT '是否已处理',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_email_raw_message_project_id` (`project_id`),
+  INDEX `idx_email_raw_message_iteration_instance_id` (`iteration_instance_id`),
+  INDEX `idx_email_raw_message_received_time` (`received_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='邮件原始数据表';
+```
+
+**邮件统计查询示例（new_count）**:
+```sql
+-- 统计迭代周期内新增邮件数
+SELECT COUNT(*) AS new_count
+FROM email_raw_message
+WHERE iteration_instance_id = 'iter_monthly_202607_cmit_kb_update'
+  AND is_deleted = 0
+  AND received_time >= '2026-07-01 00:00:00'
+  AND received_time <= '2026-07-31 23:59:59';
+```
+
+---
+
+## 5. 泳道图相关表
+
+### 5.1 swimlane_template 表
+
+```sql
+CREATE TABLE `swimlane_template` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '模板ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `name` VARCHAR(255) NOT NULL COMMENT '模板名称',
+  `description` TEXT DEFAULT NULL COMMENT '模板描述',
+  `default_locale` VARCHAR(20) DEFAULT 'zh-CN' COMMENT '默认语言',
+  `is_active` TINYINT(1) DEFAULT 1 COMMENT '是否启用',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_template_project_id` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道图模板表';
+```
+
+### 5.2 swimlane_role 表
+
+```sql
+CREATE TABLE `swimlane_role` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '角色ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `role_id` VARCHAR(100) NOT NULL COMMENT '角色标识',
+  `role_name` TEXT NOT NULL COMMENT '角色名称（JSON格式，多语言）',
+  `order` INT DEFAULT 0 COMMENT '排序号',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_role_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道角色表';
+```
+
+**role_name 多语言格式**:
+```json
+{
+  "zh-CN": "产品经理",
+  "en-US": "Product Manager"
+}
+```
+
+### 5.3 swimlane_stage 表
+
+```sql
+CREATE TABLE `swimlane_stage` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '阶段ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `stage_id` VARCHAR(100) NOT NULL COMMENT '阶段标识',
+  `stage_name` TEXT NOT NULL COMMENT '阶段名称（JSON格式，多语言）',
+  `order` INT DEFAULT 0 COMMENT '排序号',
+  `has_branches` TINYINT(1) DEFAULT 0 COMMENT '是否有分支',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_stage_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道阶段表';
+```
+
+### 5.4 swimlane_branch 表
+
+```sql
+CREATE TABLE `swimlane_branch` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '分支ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `stage_id` VARCHAR(100) NOT NULL COMMENT '所属阶段ID',
+  `branch_id` VARCHAR(100) NOT NULL COMMENT '分支标识',
+  `branch_name` TEXT NOT NULL COMMENT '分支名称（JSON格式，多语言）',
+  `order` INT DEFAULT 0 COMMENT '排序号',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_branch_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道分支表';
+```
+
+**默认分支规则**:
+- 当阶段没有分支（`has_branches = 0`）时，系统自动创建默认分支 `${stage_id}_default`
+- 默认分支名称为阶段名称 + "默认分支"
+
+### 5.5 swimlane_node 表
+
+```sql
+CREATE TABLE `swimlane_node` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '节点ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `node_id` VARCHAR(100) NOT NULL COMMENT '节点标识',
+  `role_id` VARCHAR(100) NOT NULL COMMENT '所属角色ID',
+  `stage_id` VARCHAR(100) NOT NULL COMMENT '所属阶段ID',
+  `branch_id` VARCHAR(100) DEFAULT NULL COMMENT '所属分支ID',
+  `node_type` VARCHAR(50) DEFAULT 'task' COMMENT '节点类型（task/review/decision/milestone/output）',
+  `title` TEXT NOT NULL COMMENT '节点标题（JSON格式，多语言）',
+  `description` TEXT DEFAULT NULL COMMENT '节点描述',
+  `priority` INT DEFAULT 0 COMMENT '优先级',
+  `x` INT DEFAULT 0 COMMENT 'X坐标',
+  `y` INT DEFAULT 0 COMMENT 'Y坐标',
+  `width` INT DEFAULT 0 COMMENT '宽度',
+  `height` INT DEFAULT 0 COMMENT '高度',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_node_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道节点表';
+```
+
+### 5.6 swimlane_edge 表
+
+```sql
+CREATE TABLE `swimlane_edge` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '边ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `edge_id` VARCHAR(100) NOT NULL COMMENT '边标识',
+  `from_node_id` VARCHAR(100) NOT NULL COMMENT '起始节点ID',
+  `to_node_id` VARCHAR(100) NOT NULL COMMENT '目标节点ID',
+  `edge_type` VARCHAR(50) DEFAULT 'normal' COMMENT '边类型（normal/conditional/parallel）',
+  `label` TEXT DEFAULT NULL COMMENT '边标签（JSON格式，多语言）',
+  `source_side` VARCHAR(10) DEFAULT 'right' COMMENT '源节点连接边（top/bottom/left/right）',
+  `target_side` VARCHAR(10) DEFAULT 'left' COMMENT '目标节点连接边（top/bottom/left/right）',
+  `path` TEXT DEFAULT NULL COMMENT '路径坐标（SVG路径格式）',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_edge_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道边表';
+```
+
+### 5.7 swimlane_artifact 表
+
+```sql
+CREATE TABLE `swimlane_artifact` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '产物ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `artifact_id` VARCHAR(100) NOT NULL COMMENT '产物标识',
+  `artifact_name` TEXT NOT NULL COMMENT '产物名称（JSON格式，多语言）',
+  `artifact_type` VARCHAR(50) DEFAULT 'document' COMMENT '产物类型（document/code/test/report）',
+  `node_id` VARCHAR(100) DEFAULT NULL COMMENT '关联节点ID',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_artifact_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道产物表';
+```
+
+### 5.8 swimlane_node_instance 表
+
+```sql
+CREATE TABLE `swimlane_node_instance` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '实例ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `iteration_instance_id` VARCHAR(64) NOT NULL COMMENT '迭代实例ID',
+  `node_id` VARCHAR(100) NOT NULL COMMENT '节点ID',
+  `status` VARCHAR(50) DEFAULT 'planned' COMMENT '节点状态（planned/active/completed/blocked）',
+  `actual_start_date` DATETIME DEFAULT NULL COMMENT '实际开始时间',
+  `actual_end_date` DATETIME DEFAULT NULL COMMENT '实际结束时间',
+  `progress` INT DEFAULT 0 COMMENT '进度百分比',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_node_instance_template_id` (`template_id`),
+  INDEX `idx_swimlane_node_instance_iteration_instance_id` (`iteration_instance_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道节点实例表';
+```
+
+### 5.9 swimlane_visualization 表
+
+```sql
+CREATE TABLE `swimlane_visualization` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '可视化ID',
+  `template_id` VARCHAR(64) NOT NULL COMMENT '模板ID',
+  `layout_config` TEXT DEFAULT NULL COMMENT '布局配置（JSON格式）',
+  `style_config` TEXT DEFAULT NULL COMMENT '样式配置（JSON格式）',
+  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_swimlane_visualization_template_id` (`template_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='泳道图可视化配置表';
+```
+
+---
+
+## 6. 权限扩展表
+
+### 6.1 user_project_role 表
+
+```sql
+CREATE TABLE `user_project_role` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '主键ID',
+  `user_id` VARCHAR(64) NOT NULL COMMENT '用户ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `role_id` VARCHAR(64) NOT NULL COMMENT '角色ID',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_user_project_role_user_id` (`user_id`),
+  INDEX `idx_user_project_role_project_id` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户项目角色关联表';
+```
+
+### 6.2 project_permission 表
+
+```sql
+CREATE TABLE `project_permission` (
+  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '主键ID',
+  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
+  `permission_id` VARCHAR(64) NOT NULL COMMENT '权限ID',
+  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  INDEX `idx_project_permission_project_id` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目权限表';
+```
+
+---
+
+## 7. 状态枚举定义
+
+### 7.1 节点/任务状态
+
+| 状态值 | 说明 | 中文 | 英文 |
+|--------|------|------|------|
+| pending | 待开始 | pending | 待开始 |
+| active | 进行中 | active | In Progress |
+| completed | 已完成 | completed | Completed |
+| blocked | 已阻塞 | blocked | Blocked |
+| planned | 计划中 | planned | Planned |
+
+### 7.2 项目状态
+
+| 状态值 | 说明 |
+|--------|------|
+| active | 活跃 |
+| archived | 归档 |
+
+### 7.3 迭代类型
+
+| 类型值 | 说明 |
+|--------|------|
+| weekly | 周迭代 |
+| monthly | 月迭代 |
+| yearly | 年迭代 |
+| custom | 自定义迭代 |
+
+---
+
+## 8. 多语言字段格式
+
+所有多语言字段采用JSON格式存储，支持以下语言键：
+
+| 语言键 | 语言 |
+|--------|------|
+| zh-CN | 中文（简体） |
+| zh-TW | 中文（繁体） |
+| en-US | 英文（美国） |
+| ja-JP | 日文 |
+
+**通用格式**:
+```json
+{
+  "zh-CN": "中文内容",
+  "en-US": "English content"
+}
+```
+
+**兼容格式**: 系统支持多种键格式（zh-CN, zh_CN, en-US, en_US），前端在解析时自动适配
+
+---
+
+## 9. 数据关系图
+
+```
+┌──────────┐      ┌──────────────────┐      ┌──────────────────┐
+│   user   │──────│  project_member  │──────│    project       │
+└──────────┘      └──────────────────┘      └─────────┬────────┘
+                                                      │
+         ┌────────────────────────────────────────────┼───────────────────────────────┐
+         │                                            │                               │
+         ▼                                            ▼                               ▼
+┌──────────────────┐                    ┌──────────────────┐              ┌──────────────────────┐
+│ swimlane_template│                    │ iteration        │              │ project_email_config │
+└─────────┬────────┘                    └─────────┬────────┘              └──────────────────────┘
+          │                                       │
+    ┌─────┼─────┐                          ┌───────┴───────┐
+    ▼     ▼     ▼                          ▼               ▼
+┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────────────┐ ┌──────────────────┐
+│role      │ │stage     │ │node      │ │iteration_instance│ │email_raw_message │
+└──────────┘ └────┬─────┘ └────┬─────┘ └──────────────────┘ └──────────────────┘
+                  │            │
+                  ▼            ▼
+             ┌──────────┐ ┌───────────────┐
+             │branch    │ │node_task_config│
+             └──────────┘ └───────┬───────┘
+                                  │
+                                  ▼
+                            ┌───────────────┐
+                            │ task_instance │
+                            └───────────────┘
+```
+
+---
+
+## 10. 数据库优化建议
+
+### 10.1 索引优化
+
+| 表名 | 建议索引 | 用途 |
+|------|---------|------|
+| task_instance | (project_id, node_id, status) | 节点进度查询 |
+| email_raw_message | (project_id, received_time) | 迭代邮件统计 |
+| iteration_instance | (project_id, schedule_type) | 迭代实例列表 |
+
+### 10.2 查询优化
+
+**节点进度查询优化**:
+```sql
+-- 使用批量查询减少数据库交互
+SELECT t.* 
+FROM task_instance t
+JOIN node_task_config c ON t.node_task_config_id = c.id
+WHERE t.project_id = ? 
+  AND t.template_id = ?
+  AND t.is_deleted = 0;
+```
+
+**邮件统计优化**:
+```sql
+-- 预计算迭代周期内邮件数
+SELECT COUNT(*) AS new_count
+FROM email_raw_message
+WHERE iteration_instance_id = ?
+  AND is_deleted = 0
+  AND received_time BETWEEN ? AND ?;
+```
+
+---
+
+## 11. 数据安全
+
+### 11.1 加密字段
+
+| 表名 | 字段名 | 加密方式 | 说明 |
+|------|--------|---------|------|
+| user | password_hash | Argon2id | 用户密码哈希 |
+| project_email_config | email_password | Fernet | 邮箱密码对称加密 |
+
+### 11.2 脱敏字段
+
+| 表名 | 字段名 | 说明 |
+|------|--------|------|
+| email_raw_message | body | 日志输出时脱敏 |
+| email_raw_message | body_html | 日志输出时脱敏 |
+
+---
+
+## 12. 总结
+
+PPM Agent Platform 的数据库设计遵循以下原则：
+
+1. **分表清晰**: 按功能模块划分，职责明确
+2. **多语言支持**: 使用JSON格式存储多语言字段
+3. **软删除机制**: 所有业务表支持 `is_deleted` 软删除
+4. **外键关联**: 通过 `_id` 字段建立实体关联
+5. **索引优化**: 关键查询路径建立复合索引
+6. **数据安全**: 敏感字段加密存储
+
+**核心数据流**:
+- 邮件采集 → `email_raw_message` → 模板解析 → `task_instance` → 节点状态更新 → 泳道图展示
+- 迭代实例创建 → `iteration_instance` → 邮件归属判定 → 统计计算（`new_count`）→ 前端展示
