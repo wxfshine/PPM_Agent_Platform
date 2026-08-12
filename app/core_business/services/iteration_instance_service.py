@@ -74,7 +74,24 @@ class IterationInstanceService:
         if not instance_id:
             instance_id = self._generate_instance_id(schedule_type, project_id, template_id, start_date)
 
-        # 检查是否已存在
+        # 先检查同 instance_id 是否存在（包括软删除的）
+        existing_by_id = await self.instance_repo.get_by_instance_id(
+            session, instance_id, include_deleted=True
+        )
+        if existing_by_id:
+            if not existing_by_id.is_deleted:
+                # 正常存在，跳过
+                logger.debug(f"迭代实例已存在: {period_label}")
+                return None
+            else:
+                # 软删除的记录存在，恢复它（is_deleted=0）
+                existing_by_id.is_deleted = False
+                existing_by_id.status = "planned"
+                existing_by_id.updated_at = datetime.now()
+                logger.info(f"恢复已软删除的迭代实例: {instance_id} ({period_label})")
+                return existing_by_id
+
+        # 再检查同周期同模板是否存在未删除的（防御性检查）
         exists = await self.instance_repo.exists_by_period(
             session, project_id, template_id, period_label
         )
@@ -153,6 +170,19 @@ class IterationInstanceService:
             await session.commit()
 
         logger.info(f"迭代实例自动创建完成: 共创建 {result['total_created']} 个实例")
+
+        # 自动创建迭代后，重新关联未归属的邮件到新的迭代实例
+        try:
+            reassociate_result = await self.reassociate_emails(
+                project_id=project_id,
+                template_id=template_id
+            )
+            result["reassociate_emails"] = reassociate_result
+            logger.info(f"邮件重新关联完成: {reassociate_result}")
+        except Exception as e:
+            logger.error(f"邮件重新关联失败: {str(e)}")
+            result["reassociate_emails"] = {"error": str(e)}
+
         return result
 
     async def _auto_create_for_template(
@@ -358,6 +388,132 @@ class IterationInstanceService:
                 received_time, received_time
             )
             return instance
+
+    async def reassociate_emails(
+        self,
+        project_id: str = None,
+        template_id: str = None
+    ) -> Dict[str, Any]:
+        """
+        重新关联邮件到迭代实例
+
+        扫描所有邮件（包括已关联和未关联），根据 received_time
+        重新匹配到正确的迭代实例。修复以下问题：
+        1. iteration_instance_id 为 NULL 的邮件
+        2. 关联到错误迭代实例的邮件（received_time 不在迭代周期内）
+
+        应在以下场景调用：
+        1. 自动创建迭代实例之后
+        2. 自动匹配邮件之前
+        """
+        from app.persistence.models.extension_model import EmailRawMessageModel
+        from sqlalchemy import select
+
+        result = {
+            "total_scanned": 0,
+            "reassociated": 0,
+            "still_unassigned": 0,
+            "already_correct": 0
+        }
+
+        async with db_manager.get_session_factory()() as session:
+            # 查找所有邮件（包括已关联和未关联的）
+            query = select(EmailRawMessageModel).where(
+                EmailRawMessageModel.is_deleted == False
+            )
+            if project_id:
+                query = query.where(EmailRawMessageModel.project_id == project_id)
+
+            email_result = await session.execute(query)
+            all_emails = email_result.scalars().all()
+            result["total_scanned"] = len(all_emails)
+
+            if not all_emails:
+                logger.info("[ITERATION] 没有需要处理的邮件")
+                return result
+
+            # 获取所有模板（用于查找迭代实例）
+            if template_id:
+                templates = [await self.template_repo.get_by_template_id(session, template_id)]
+            elif project_id:
+                templates = await self.template_repo.get_by_project_id(session, project_id)
+            else:
+                templates = await self.template_repo.get_all_with_pagination(session, limit=1000)
+
+            templates = [t for t in templates if t and t.schedule_type and t.schedule_type != "custom"]
+
+            if not templates:
+                logger.warning("[ITERATION] 没有可用的模板来关联邮件")
+                result["still_unassigned"] = result["total_scanned"]
+                return result
+
+            # 预加载所有迭代实例（按 project_id + template_id 分组）
+            instance_cache = {}
+            for template in templates:
+                instances = await self.instance_repo.get_by_template_id(
+                    session, template.template_id, limit=500
+                )
+                for inst in instances:
+                    key = (template.project_id, template.template_id)
+                    if key not in instance_cache:
+                        instance_cache[key] = []
+                    instance_cache[key].append(inst)
+
+            for email in all_emails:
+                try:
+                    received_time = email.received_time
+                    if not received_time:
+                        result["still_unassigned"] += 1
+                        continue
+
+                    # received_time 是 datetime，将其转为 date 用于比较
+                    received_date = received_time.date() if isinstance(received_time, datetime) else received_time
+
+                    # 根据 received_time 查找正确的迭代实例
+                    correct_instance_id = None
+                    for template in templates:
+                        key = (email.project_id, template.template_id)
+                        instances = instance_cache.get(key, [])
+                        for inst in instances:
+                            # start_date/end_date 在数据库中是 date 类型
+                            s = inst.start_date
+                            e = inst.end_date
+                            # 统一转为 date 比较，避免 datetime vs date 类型错误
+                            if s <= received_date <= e:
+                                correct_instance_id = inst.instance_id
+                                break
+                        if correct_instance_id:
+                            break
+
+                    if correct_instance_id:
+                        # 检查当前关联是否已正确
+                        if email.iteration_instance_id == correct_instance_id:
+                            result["already_correct"] += 1
+                        else:
+                            # 修复：更新为正确的迭代实例
+                            old_id = email.iteration_instance_id
+                            email.iteration_instance_id = correct_instance_id
+                            result["reassociated"] += 1
+                            logger.debug(
+                                f"[ITERATION] 邮件 {email.message_id} 关联更新: "
+                                f"{old_id} -> {correct_instance_id}"
+                            )
+                    else:
+                        result["still_unassigned"] += 1
+                except Exception as e:
+                    logger.warning(f"[ITERATION] 关联邮件失败 message_id={email.message_id}: {str(e)}")
+                    result["still_unassigned"] += 1
+
+            await session.commit()
+            logger.info(
+                f"[ITERATION] 邮件重新关联完成: "
+                f"扫描={result['total_scanned']}, "
+                f"已修正={result['reassociated']}, "
+                f"已正确={result['already_correct']}, "
+                f"仍未关联={result['still_unassigned']}"
+            )
+
+        return result
 
 
 # 全局服务实例

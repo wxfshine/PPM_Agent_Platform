@@ -670,6 +670,16 @@ class NodeTaskService:
         Returns:
             匹配统计信息
         """
+        # 先重新关联未归属的邮件到迭代实例
+        try:
+            from app.core_business.services.iteration_instance_service import iteration_instance_service
+            reassociate_result = await iteration_instance_service.reassociate_emails(
+                project_id=project_id
+            )
+            logger.info(f"自动匹配前邮件重新关联: {reassociate_result}")
+        except Exception as e:
+            logger.warning(f"邮件重新关联失败（不影响后续匹配）: {str(e)}")
+
         async with db_manager.get_session_factory()() as session:
             configs = await self.config_repo.get_by_project_id(session, project_id)
             email_configs = [

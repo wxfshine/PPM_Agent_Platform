@@ -22,17 +22,18 @@ class IterationInstanceRepository(BaseRepository[IterationInstanceModel]):
     async def get_by_instance_id(
         self,
         session: AsyncSession,
-        instance_id: str
+        instance_id: str,
+        include_deleted: bool = False
     ) -> Optional[IterationInstanceModel]:
         """根据实例ID获取迭代实例"""
         try:
-            result = await session.execute(
-                select(self.model).where(
-                    self.model.instance_id == instance_id,
-                    self.model.is_deleted == False
-                )
+            stmt = select(self.model).where(
+                self.model.instance_id == instance_id
             )
-            return result.scalar_one_or_none()
+            if not include_deleted:
+                stmt = stmt.where(self.model.is_deleted == False)
+            result = await session.execute(stmt)
+            return result.scalars().first()
         except Exception as e:
             logger.error(f"Failed to get iteration instance by id {instance_id}: {str(e)}")
             raise
@@ -96,6 +97,12 @@ class IterationInstanceRepository(BaseRepository[IterationInstanceModel]):
     ) -> Optional[IterationInstanceModel]:
         """根据日期范围获取迭代实例（用于邮件关联）"""
         try:
+            # start_date/end_date 可能是 datetime，统一转为 date 用于与 date 类型字段比较
+            if isinstance(start_date, datetime):
+                start_date = start_date.date()
+            if isinstance(end_date, datetime):
+                end_date = end_date.date()
+
             result = await session.execute(
                 select(self.model).where(
                     self.model.project_id == project_id,
@@ -103,9 +110,10 @@ class IterationInstanceRepository(BaseRepository[IterationInstanceModel]):
                     self.model.start_date <= end_date,
                     self.model.end_date >= start_date,
                     self.model.is_deleted == False
-                )
+                ).order_by(self.model.start_date.desc())
             )
-            return result.scalar_one_or_none()
+            # 使用 first() 而非 scalar_one_or_none()，避免多条记录时抛出异常
+            return result.scalars().first()
         except Exception as e:
             logger.error(f"Failed to get iteration instance by date range: {str(e)}")
             raise
@@ -119,15 +127,17 @@ class IterationInstanceRepository(BaseRepository[IterationInstanceModel]):
     ) -> bool:
         """检查指定周期是否已存在"""
         try:
+            from sqlalchemy import func
             result = await session.execute(
-                select(self.model).where(
+                select(func.count()).select_from(self.model).where(
                     self.model.project_id == project_id,
                     self.model.template_id == template_id,
                     self.model.period_label == period_label,
                     self.model.is_deleted == False
                 )
             )
-            return result.scalar_one_or_none() is not None
+            count = result.scalar() or 0
+            return count > 0
         except Exception as e:
             logger.error(f"Failed to check iteration instance existence: {str(e)}")
             raise

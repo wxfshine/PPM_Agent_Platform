@@ -298,3 +298,35 @@ async def manual_create_iteration_instance(
             ),
             message="手动创建迭代实例成功"
         )
+
+
+@router.post("/reassociate-emails", response_model=BaseResponse)
+async def reassociate_emails(
+    request: AutoCreateRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """
+    手动重新关联邮件到迭代实例
+
+    查找所有 iteration_instance_id 为 NULL 的邮件，
+    根据 received_time 重新匹配到对应的迭代实例。
+    用于修复邮件同步时迭代实例尚未创建导致的未关联问题。
+    """
+    try:
+        result = await iteration_instance_service.reassociate_emails(
+            project_id=request.project_id,
+            template_id=request.template_id
+        )
+        return BaseResponse(
+            data=result,
+            message=f"邮件重新关联完成：扫描 {result['total_scanned']} 封，"
+                    f"已关联 {result['reassociated']} 封，"
+                    f"仍未关联 {result['still_unassigned']} 封"
+        )
+    except Exception as e:
+        logger.error(f"邮件重新关联失败: {str(e)}", exc_info=True)
+        return BaseResponse(
+            success=False,
+            code="REASSOCIATE_FAILED",
+            message=f"邮件重新关联失败: {str(e)}"
+        )
