@@ -146,27 +146,40 @@ CREATE TABLE `iteration` (
 
 ```sql
 CREATE TABLE `iteration_instance` (
-  `id` VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '迭代实例ID',
-  `project_id` VARCHAR(64) NOT NULL COMMENT '项目ID',
-  `iteration_id` VARCHAR(64) DEFAULT NULL COMMENT '关联迭代ID',
-  `instance_id` VARCHAR(100) NOT NULL UNIQUE COMMENT '实例标识（iter_{type}_{period}_{project}）',
-  `name` VARCHAR(255) NOT NULL COMMENT '实例名称',
-  `schedule_type` VARCHAR(50) NOT NULL COMMENT '调度类型（weekly/monthly/yearly/custom）',
+  `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY COMMENT '自增主键',
+  `instance_id` VARCHAR(50) NOT NULL UNIQUE COMMENT '实例标识（MD5哈希前16位）',
+  `project_id` VARCHAR(50) NOT NULL COMMENT '项目ID',
+  `template_id` VARCHAR(50) NOT NULL COMMENT '关联泳道图模板ID',
+  `schedule_type` VARCHAR(20) NOT NULL DEFAULT 'monthly' COMMENT '调度类型（weekly/monthly/yearly/custom）',
+  `period_label` VARCHAR(50) NOT NULL COMMENT '周期标签（如：2026年7月）',
   `start_date` DATE NOT NULL COMMENT '开始日期',
   `end_date` DATE NOT NULL COMMENT '结束日期',
-  `status` VARCHAR(50) DEFAULT 'active' COMMENT '状态（active/completed）',
-  `template_id` VARCHAR(64) DEFAULT NULL COMMENT '关联泳道图模板ID',
-  `is_deleted` TINYINT(1) DEFAULT 0 COMMENT '是否删除',
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `status` VARCHAR(20) NOT NULL DEFAULT 'planned' COMMENT '状态（planned/in_progress/completed）',
+  `is_auto_generated` TINYINT(1) NOT NULL DEFAULT 1 COMMENT '是否自动创建',
+  `created_by` VARCHAR(50) DEFAULT NULL COMMENT '创建人',
+  `updated_by` VARCHAR(50) DEFAULT NULL COMMENT '更新人',
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `is_deleted` TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否删除（软删除）',
   INDEX `idx_iteration_instance_project_id` (`project_id`),
-  INDEX `idx_iteration_instance_instance_id` (`instance_id`)
+  INDEX `idx_iteration_instance_instance_id` (`instance_id`),
+  INDEX `idx_iteration_instance_template_id` (`template_id`),
+  INDEX `idx_iteration_instance_start_date` (`start_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='迭代实例表';
 ```
 
-**实例ID格式**: `iter_{type}_{period}_{project}`
-- 示例: `iter_monthly_202607_cmit_kb_update`
-- 说明: 由迭代类型、周期标识、项目ID组合而成，全局唯一
+**实例ID格式**: MD5哈希前16位
+```python
+raw = f"{schedule_type}_{project_id}_{template_id}_{start_date.strftime('%Y%m%d')}"
+instance_id = hashlib.md5(raw.encode()).hexdigest()[:16]
+```
+- 示例: `99d0f5deaaaa6c81`
+- 说明: 确定性生成，同一参数始终生成相同ID，便于软删除恢复
+
+**唯一约束**: `uk_instance_id` 仅约束 `instance_id`，不含 `is_deleted`。
+软删除的记录仍占用该ID，因此重建时需先检查是否已存在软删除记录并恢复，否则会触发 `Duplicate entry` 错误。
+
+**软删除恢复逻辑**: `_create_instance` 方法在创建前先通过 `get_by_instance_id(include_deleted=True)` 查询是否已有同ID记录（含软删除），若存在且已软删除，则恢复（`is_deleted=0`）而非重建。
 
 ### 3.4 process_node 表
 
@@ -347,11 +360,40 @@ CREATE TABLE `email_raw_message` (
 -- 统计迭代周期内新增邮件数
 SELECT COUNT(*) AS new_count
 FROM email_raw_message
-WHERE iteration_instance_id = 'iter_monthly_202607_cmit_kb_update'
+WHERE iteration_instance_id = '99d0f5deaaaa6c81'
   AND is_deleted = 0
   AND received_time >= '2026-07-01 00:00:00'
   AND received_time <= '2026-07-31 23:59:59';
 ```
+
+**邮件重新关联查询示例（reassociate_emails）**:
+```sql
+-- 查找未关联迭代实例的邮件（iteration_instance_id 为 NULL）
+SELECT message_id, received_time, project_id
+FROM email_raw_message
+WHERE iteration_instance_id IS NULL
+  AND is_deleted = 0;
+
+-- 查找关联到已删除迭代实例的邮件
+SELECT e.message_id, e.iteration_instance_id, e.received_time
+FROM email_raw_message e
+LEFT JOIN iteration_instance i ON e.iteration_instance_id = i.instance_id
+WHERE e.is_deleted = 0
+  AND (i.instance_id IS NULL OR i.is_deleted = 1);
+
+-- 重新关联邮件到正确的迭代实例
+UPDATE email_raw_message e
+JOIN iteration_instance i ON e.project_id = i.project_id
+SET e.iteration_instance_id = i.instance_id
+WHERE e.is_deleted = 0
+  AND i.is_deleted = 0
+  AND DATE(e.received_time) BETWEEN i.start_date AND i.end_date;
+```
+
+**日期类型兼容说明**:
+- `email_raw_message.received_time` 为 `DATETIME` 类型
+- `iteration_instance.start_date` / `end_date` 为 `DATE` 类型
+- Python ORM 中需将 `received_time` 调用 `.date()` 转为 `date` 类型后再比较，避免 `can't compare datetime.datetime to datetime.date` 异常
 
 ---
 
@@ -662,7 +704,10 @@ CREATE TABLE `project_permission` (
 |------|---------|------|
 | task_instance | (project_id, node_id, status) | 节点进度查询 |
 | email_raw_message | (project_id, received_time) | 迭代邮件统计 |
+| email_raw_message | (iteration_instance_id) | 邮件重新关联查询 |
 | iteration_instance | (project_id, schedule_type) | 迭代实例列表 |
+| iteration_instance | (template_id, start_date) | 按模板和日期范围查询 |
+| iteration_instance | (instance_id) UNIQUE | 软删除恢复查询（含软删除记录） |
 
 ### 10.2 查询优化
 
@@ -686,6 +731,21 @@ WHERE iteration_instance_id = ?
   AND is_deleted = 0
   AND received_time BETWEEN ? AND ?;
 ```
+
+**邮件重新关联查询优化**:
+```sql
+-- 批量查询所有邮件 + 预加载迭代实例，避免 N+1 查询
+-- 1. 查所有邮件
+SELECT * FROM email_raw_message WHERE is_deleted = 0 AND project_id = ?;
+-- 2. 查该项目所有模板的迭代实例（按 template_id 分组缓存）
+SELECT * FROM iteration_instance WHERE is_deleted = 0 AND template_id IN (...);
+-- 3. 在内存中按 received_time 匹配到正确的迭代实例
+```
+
+**ORM 查询模式说明**:
+- `get_by_instance_id`: 使用 `scalars().first()` 而非 `scalar_one_or_none()`，支持 `include_deleted` 参数查询软删除记录
+- `exists_by_period`: 使用 `COUNT(*) > 0` 而非 `scalar_one_or_none() is not None`，避免同周期多条记录时 `MultipleResultsFound` 异常
+- `get_by_date_range`: 使用 `scalars().first()` 而非 `scalar_one_or_none()`，同一日期范围可能匹配多条迭代实例
 
 ---
 

@@ -182,7 +182,7 @@ PPM Agent Platform（项目流程管理智能体平台）是一个通用可配�
   | SwimlaneService | `swimlane_service.py` | 泳道图模板管理、结构获取 |
   | NodeTaskService | `node_task_service.py` | 节点任务配置、进度计算、邮件匹配 |
   | IterationService | `iteration_service.py` | 迭代管理 |
-  | IterationInstanceService | `iteration_instance_service.py` | 迭代实例管理 |
+  | IterationInstanceService | `iteration_instance_service.py` | 迭代实例管理（自动创建、软删除恢复、邮件重新关联） |
   | ProjectService | `project_service.py` | 项目管理 |
   | ProjectConfigService | `project_config_service.py` | 项目配置（迭代周期） |
   | UserManagementService | `user_management_service.py` | 用户认证、权限管理 |
@@ -361,6 +361,7 @@ IterationInstance (1)
 ├── /iteration-instances      # 迭代实例管理
 │   ├── GET /project/{id}     # 项目迭代实例列表
 │   ├── POST /auto-create     # 自动创建迭代实例
+│   ├── POST /reassociate-emails # 重新关联邮件到迭代实例
 │   ├── GET /{id}/emails      # 迭代关联邮件列表
 │   └── POST /{id}/sync-emails # 同步邮件
 ├── /node-tasks               # 节点任务配置
@@ -552,9 +553,11 @@ pending → active → completed
 
 ### 8.1 迭代实例ID格式
 
-```
-iter_{类型}_{周期}_{项目ID}
-示例: iter_monthly_202607_cmit_kb_update
+使用 MD5 哈希前16位作为唯一标识，避免过长ID：
+
+```python
+raw = f"{schedule_type}_{project_id}_{template_id}_{start_date.strftime('%Y%m%d')}"
+instance_id = hashlib.md5(raw.encode()).hexdigest()[:16]
 ```
 
 ### 8.2 自动创建规则
@@ -562,12 +565,56 @@ iter_{类型}_{周期}_{项目ID}
 - 从2026年4月开始自动创建迭代实例
 - 最新迭代为当前周期（如当前7月则最新为7月迭代）
 - 迭代实例关联到项目的泳道图模板
+- `custom` 类型不自动创建
 
-### 8.3 邮件归属判定
+### 8.3 迭代实例创建/恢复逻辑
+
+`_create_instance` 方法采用三重检查机制：
+
+1. **检查同 `instance_id` 是否存在（含软删除记录）**:
+   - 若存在且未删除 → 跳过（已存在）
+   - 若存在但已软删除 → **恢复**（`is_deleted=0`, `status=planned`）
+2. **检查同周期同模板是否存在** → 跳过
+3. **创建新记录**
+
+> 此逻辑解决了数据库恢复后软删除记录导致唯一键冲突（`Duplicate entry`）的问题。
+
+### 8.4 邮件归属判定与重新关联
 
 - 邮件根据 `received_time` 归属到对应迭代
 - 跨迭代数据处理时，邮件归到received_time所在的迭代
-- 未关联迭代的数据保留 `iteration_instance_id` 为null，后续可手动关联
+- 未关联迭代的数据保留 `iteration_instance_id` 为null
+
+**`reassociate_emails` 方法** - 扫描所有邮件，重新关联到正确的迭代实例：
+
+- **触发时机**: 自动创建迭代实例后、自动匹配邮件前
+- **处理范围**: 所有邮件（包括 `iteration_instance_id` 为 NULL 和关联到错误迭代实例的邮件）
+- **匹配逻辑**: 根据 `received_time` 落在哪个迭代实例的 `start_date ~ end_date` 范围内
+- **类型安全**: `received_time`（datetime）转为 `date` 后与 `start_date`/`end_date`（date 类型）比较
+- **API 端点**: `POST /api/v1/iteration-instances/reassociate-emails`
+
+返回结果示例：
+```json
+{
+  "total_scanned": 26,
+  "reassociated": 15,
+  "still_unassigned": 0,
+  "already_correct": 11
+}
+```
+
+### 8.5 日期类型兼容处理
+
+数据库中 `iteration_instance.start_date` / `end_date` 为 `DATE` 类型，而邮件的 `received_time` 为 `DATETIME` 类型。直接比较会抛出 `can't compare datetime.datetime to datetime.date` 异常。
+
+**解决方案**: 统一将 `received_time` 转为 `date` 后再比较：
+
+```python
+received_date = received_time.date() if isinstance(received_time, datetime) else received_time
+# date vs date 比较，避免类型错误
+if inst.start_date <= received_date <= inst.end_date:
+    ...
+```
 
 ---
 
@@ -757,6 +804,13 @@ PPM_Agent_Platform/
 | 节点完成时间取最早邮件时间 | 首次转为completed时的邮件接收时间 | 用户需要知道节点何时完成 |
 | 模板名称兼容多种key格式 | zh-CN, zh_CN, en-US, en_US | 兼容不同前端组件的格式差异 |
 | SQLAlchemy SQLEnum使用值 | values_callable=lambda e: [x.value for x in e] | MySQL兼容性 |
+| 迭代实例软删除恢复 | 软删除记录存在时恢复而非重建 | 避免唯一键冲突（Duplicate entry） |
+| 邮件重新关联扫描全部邮件 | 不仅修NULL，也修错误关联 | 邮件可能关联到已删除的旧迭代实例 |
+| 日期比较统一转date类型 | received_time.date()后再与date字段比较 | 避免datetime vs date类型异常 |
+| exists_by_period使用COUNT | 用COUNT(*)>0替代scalar_one_or_none | 避免同周期多条记录时MultipleResultsFound |
+| get_by_instance_id使用first() | 用first()替代scalar_one_or_none | 避免多条记录时异常，include_deleted支持软删除查询 |
+| get_by_date_range使用first() | 用first()替代scalar_one_or_none | 同一日期范围可能匹配多条迭代实例 |
+| instance_id用MD5哈希前16位 | MD5(schedule_type+project_id+template_id+start_date)[:16] | 确定性生成，短ID，避免过长 |
 
 ---
 

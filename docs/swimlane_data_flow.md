@@ -162,15 +162,50 @@ def determine_iteration_instance(received_time, project_id):
     """
     根据邮件接收时间判定归属的迭代实例
     """
+    # received_time 是 datetime，需转为 date 再与 date 类型字段比较
+    received_date = received_time.date() if isinstance(received_time, datetime) else received_time
+
     # 查询项目的所有迭代实例
     instances = get_iteration_instances(project_id)
-    
-    # 匹配received_time在[start_date, end_date]范围内的迭代实例
+
+    # 匹配 received_date 在 [start_date, end_date] 范围内的迭代实例
     for instance in instances:
-        if instance.start_date <= received_time <= instance.end_date:
+        if instance.start_date <= received_date <= instance.end_date:
             return instance
-    
+
     return None  # 未匹配到迭代实例
+```
+
+> **类型安全**: `received_time` 是 `DATETIME` 类型，`start_date`/`end_date` 是 `DATE` 类型。
+> 直接比较会抛出 `can't compare datetime.datetime to datetime.date` 异常，必须先调用 `.date()` 转换。
+
+### 3.3.1 邮件重新关联（reassociate_emails）
+
+当邮件同步时迭代实例尚未创建，邮件的 `iteration_instance_id` 会为 NULL 或关联到错误的实例。
+
+**`reassociate_emails` 方法**扫描所有邮件，重新匹配到正确的迭代实例：
+
+```
+触发时机：
+  1. auto_create_instances（自动创建迭代）完成后自动调用
+  2. auto_match_and_update（自动匹配邮件）开始前自动调用
+  3. 手动调用 API: POST /api/v1/iteration-instances/reassociate-emails
+
+处理逻辑：
+  1. 查询所有邮件（is_deleted=0，可按 project_id 过滤）
+  2. 预加载所有模板对应的迭代实例（按 project_id + template_id 分组缓存）
+  3. 遍历每封邮件，根据 received_time 查找正确迭代实例
+  4. 若当前关联 != 正确关联 → 更新 iteration_instance_id
+  5. 若已正确 → 跳过（already_correct）
+  6. 若无匹配 → 保留 NULL（still_unassigned）
+
+返回结果：
+  {
+    "total_scanned": 26,
+    "reassociated": 15,
+    "still_unassigned": 0,
+    "already_correct": 11
+  }
 ```
 
 ### 3.4 邮件存储流程

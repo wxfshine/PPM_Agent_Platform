@@ -361,6 +361,69 @@
 
 ---
 
+## 2026年第32周（8月3日 - 8月9日）
+
+### 更新日期：待更新
+
+#### 新增功能
+
+- 
+
+#### 修复的Bug
+
+- 
+
+#### 技术改进
+
+- 
+
+#### 文档更新
+
+- 
+
+---
+
+## 2026年第33周（8月10日 - 8月16日）
+
+### 更新日期：2026-08-12
+
+#### 新增功能
+
+- 邮件重新关联功能（`reassociate_emails`）：扫描所有邮件（含未关联和错误关联），根据 `received_time` 重新匹配到正确的迭代实例
+  - 新增 API 端点：`POST /api/v1/iteration-instances/reassociate-emails`
+  - 自动触发时机：自动创建迭代实例后、自动匹配邮件前
+  - 返回统计结果：`total_scanned`、`reassociated`、`still_unassigned`、`already_correct`
+- 迭代实例软删除恢复机制：`_create_instance` 三重检查，软删除记录存在时恢复而非重建
+  - `get_by_instance_id` 新增 `include_deleted` 参数
+  - 避免数据库恢复后唯一键冲突（`Duplicate entry`）
+
+#### 修复的Bug
+
+- **`exists_by_period` MultipleResultsFound 异常**：同项目同周期有多条迭代实例记录时抛出异常
+  - 修复：`scalar_one_or_none()` → `COUNT(*) > 0`
+- **`datetime.datetime` vs `datetime.date` 比较错误**：`received_time`（DATETIME）与 `start_date`/`end_date`（DATE）直接比较抛异常
+  - 修复：`received_time.date()` 转为 `date` 后再比较
+  - 涉及文件：`iteration_instance_service.py`（`reassociate_emails`）、`iteration_instance_repo.py`（`get_by_date_range`）
+- **`Duplicate entry` 唯一键冲突**：数据库恢复后软删除记录仍占用 `instance_id`，重建时冲突
+  - 修复：先查 `include_deleted=True`，若存在软删除记录则恢复（`is_deleted=0`）而非重建
+- **`get_by_instance_id` 多条记录异常**：`scalar_one_or_none()` 在多条记录时抛异常
+  - 修复：改为 `scalars().first()`
+
+#### 技术改进
+
+- 迭代实例 ID 改为 MD5 哈希前16位，确定性生成，便于软删除恢复
+- `reassociate_emails` 预加载所有迭代实例到内存缓存，按 `(project_id, template_id)` 分组，避免 N+1 查询
+- 每封邮件独立 try-except，单封失败不影响其他
+
+#### 文档更新
+
+- 更新 [architecture.md](file:///C:/Users/wangxf/source/repos/PPM_Agent_Platform/docs/architecture.md)：新增迭代实例恢复逻辑、邮件重新关联、日期类型兼容、ORM 查询模式说明
+- 更新 [database_schema.md](file:///C:/Users/wangxf/source/repos/PPM_Agent_Platform/docs/database_schema.md)：更新 `iteration_instance` 表结构（自增主键、MD5 哈希ID、新增字段），补充邮件重新关联 SQL 示例和 ORM 查询模式说明
+- 更新 [swimlane_data_flow.md](file:///C:/Users/wangxf/source/repos/PPM_Agent_Platform/docs/swimlane_data_flow.md)：新增 `reassociate_emails` 数据流说明，补充日期类型兼容处理
+- 更新 [schedule_migration_summary.md](file:///C:/Users/wangxf/source/repos/PPM_Agent_Platform/docs/schedule_migration_summary.md)：更新表结构、ID 格式、软删除恢复、验证查询、错误处理
+
+---
+
 ## 后续周次（模板）
 
 ### 2026年第XX周（XXXX年XX月XX日 - XXXX年XX月XX日）

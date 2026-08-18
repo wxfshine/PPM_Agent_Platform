@@ -34,7 +34,7 @@ PPM Agent Platform 最初采用项目级迭代配置，后迁移至模板级迭�
 
 ### 3.1 模板级迭代配置
 
-**配置位置**: `swimlane_template` 表 + `iteration_instance` 表关联
+**配置位置**: `swimlane_template` 表的 `schedule_type` 字段 + `iteration_instance` 表关联
 
 **数据模型**:
 ```python
@@ -43,42 +43,49 @@ class SwimlaneTemplate(Base):
     project_id = Column(String(64), nullable=False)
     name = Column(String(255), nullable=False)
     default_locale = Column(String(20), default='zh-CN')
+    schedule_type = Column(String(20), default='monthly')  # 迭代类型
     is_active = Column(Boolean, default=True)
     is_deleted = Column(Boolean, default=False)
 
 class IterationInstance(Base):
-    id = Column(String(64), primary_key=True)
-    project_id = Column(String(64), nullable=False)
-    iteration_id = Column(String(64))
-    instance_id = Column(String(100), unique=True, nullable=False)
-    name = Column(String(255), nullable=False)
-    schedule_type = Column(String(50), nullable=False)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    instance_id = Column(String(50), unique=True, nullable=False)  # MD5哈希前16位
+    project_id = Column(String(50), nullable=False)
+    template_id = Column(String(50), nullable=False)  # 关联泳道图模板
+    schedule_type = Column(String(20), nullable=False, default='monthly')
+    period_label = Column(String(50), nullable=False)  # 如: "2026年7月"
     start_date = Column(Date, nullable=False)
     end_date = Column(Date, nullable=False)
-    status = Column(String(50), default='active')
-    template_id = Column(String(64))  # 关联泳道图模板
+    status = Column(String(20), nullable=False, default='planned')
+    is_auto_generated = Column(Boolean, default=True)
+    is_deleted = Column(Boolean, default=False)
 ```
 
 ### 3.2 迭代实例ID格式
 
-```
-iter_{类型}_{周期}_{项目ID}
+使用 MD5 哈希前16位作为唯一标识：
 
-示例:
-- iter_monthly_202604_cmit_kb_update  (2026年4月迭代)
-- iter_monthly_202605_cmit_kb_update  (2026年5月迭代)
-- iter_monthly_202606_cmit_kb_update  (2026年6月迭代)
-- iter_monthly_202607_cmit_kb_update  (2026年7月迭代)
+```python
+import hashlib
+raw = f"{schedule_type}_{project_id}_{template_id}_{start_date.strftime('%Y%m%d')}"
+instance_id = hashlib.md5(raw.encode()).hexdigest()[:16]
 ```
+
+**示例**:
+- `99d0f5deaaaa6c81` (2026年4月迭代)
+- `a32594fc3d0ab495` (2026年7月迭代)
+- `2e08c5ee30484390` (2026年8月迭代)
+
+**优势**: 确定性生成，同一参数始终生成相同ID，便于软删除恢复时查找旧记录。
 
 ### 3.3 迭代周期类型
 
-| 类型 | 说明 | 周期示例 |
-|------|------|---------|
-| weekly | 周迭代 | iter_weekly_2026W27_cmit_kb_update |
-| monthly | 月迭代 | iter_monthly_202607_cmit_kb_update |
-| yearly | 年迭代 | iter_yearly_2026_cmit_kb_update |
-| custom | 自定义迭代 | iter_custom_2026Q3_cmit_kb_update |
+| 类型 | 说明 | 自动创建 | period_label 示例 |
+|------|------|---------|-------------------|
+| weekly | 周迭代 | ✅ | 2026年第29周 |
+| monthly | 月迭代 | ✅ | 2026年7月 |
+| yearly | 年迭代 | ✅ | 2026年 |
+| custom | 自定义迭代 | ❌ 不自动创建 | 用户自定义 |
 
 ---
 
@@ -88,21 +95,25 @@ iter_{类型}_{周期}_{项目ID}
 
 ```sql
 CREATE TABLE `iteration_instance` (
-  `id` VARCHAR(64) NOT NULL PRIMARY KEY,
-  `project_id` VARCHAR(64) NOT NULL,
-  `iteration_id` VARCHAR(64),
-  `instance_id` VARCHAR(100) NOT NULL UNIQUE,
-  `name` VARCHAR(255) NOT NULL,
-  `schedule_type` VARCHAR(50) NOT NULL,
+  `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  `instance_id` VARCHAR(50) NOT NULL UNIQUE COMMENT 'MD5哈希前16位',
+  `project_id` VARCHAR(50) NOT NULL,
+  `template_id` VARCHAR(50) NOT NULL,
+  `schedule_type` VARCHAR(20) NOT NULL DEFAULT 'monthly',
+  `period_label` VARCHAR(50) NOT NULL COMMENT '周期标签',
   `start_date` DATE NOT NULL,
   `end_date` DATE NOT NULL,
-  `status` VARCHAR(50) DEFAULT 'active',
-  `template_id` VARCHAR(64),
-  `is_deleted` TINYINT(1) DEFAULT 0,
-  `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
-  `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'planned',
+  `is_auto_generated` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_by` VARCHAR(50) DEFAULT NULL,
+  `updated_by` VARCHAR(50) DEFAULT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `is_deleted` TINYINT(1) NOT NULL DEFAULT 0,
   INDEX `idx_iteration_instance_project_id` (`project_id`),
-  INDEX `idx_iteration_instance_instance_id` (`instance_id`)
+  INDEX `idx_iteration_instance_instance_id` (`instance_id`),
+  INDEX `idx_iteration_instance_template_id` (`template_id`),
+  INDEX `idx_iteration_instance_start_date` (`start_date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 ```
 
@@ -338,20 +349,39 @@ const getNewCountLabel = (type) => {
 
 ```sql
 -- 验证迭代实例数量
-SELECT COUNT(*) FROM iteration_instance WHERE project_id = 'cmit_kb_update';
+SELECT COUNT(*) FROM iteration_instance 
+WHERE project_id = 'cmit_kb_update' AND is_deleted = 0;
 
 -- 验证邮件归属
-SELECT COUNT(*) FROM email_raw_message 
-WHERE project_id = 'cmit_kb_update' 
-  AND iteration_instance_id IS NOT NULL;
+SELECT COUNT(*) FROM email_raw_message
+WHERE project_id = 'cmit_kb_update'
+  AND iteration_instance_id IS NOT NULL
+  AND is_deleted = 0;
 
--- 验证统计数据
-SELECT 
+-- 验证未关联邮件数量（应为0）
+SELECT COUNT(*) FROM email_raw_message
+WHERE project_id = 'cmit_kb_update'
+  AND iteration_instance_id IS NULL
+  AND is_deleted = 0;
+
+-- 验证统计数据（使用MD5哈希ID）
+SELECT
     COUNT(*) AS total,
     SUM(CASE WHEN received_time BETWEEN '2026-07-01' AND '2026-07-31' THEN 1 ELSE 0 END) AS new_count
 FROM email_raw_message
-WHERE iteration_instance_id = 'iter_monthly_202607_cmit_kb_update'
+WHERE iteration_instance_id = 'a32594fc3d0ab495'
   AND is_deleted = 0;
+
+-- 验证邮件按迭代实例分组
+SELECT
+    i.period_label,
+    COUNT(*) as email_count,
+    MIN(e.received_time) as earliest,
+    MAX(e.received_time) as latest
+FROM email_raw_message e
+LEFT JOIN iteration_instance i ON e.iteration_instance_id = i.instance_id
+WHERE e.project_id = 'cmit_kb_update' AND e.is_deleted = 0
+GROUP BY i.period_label;
 ```
 
 ---
@@ -472,21 +502,24 @@ scheduler.add_job(
 
 ### 10.1 数据兼容性
 
-- ✅ 旧数据保留：`iteration_instance_id` 为 null 的邮件不会丢失
+- ✅ 旧数据保留：`iteration_instance_id` 为 null 的邮件不会丢失，后续通过 `reassociate_emails` 重新关联
 - ✅ 向后兼容：项目级配置接口仍然可用，但内部已转换为模板级配置
-- ✅ 日期类型：`start_date` 和 `end_date` 支持 `datetime.date` 和 `str` 两种类型
+- ✅ 日期类型：`start_date` 和 `end_date` 支持 `datetime.date` 和 `str` 两种类型，ORM 层统一处理
 
 ### 10.2 性能优化
 
 - ✅ 批量查询：使用 `IN` 查询减少数据库交互
 - ✅ 索引优化：`iteration_instance_id` 和 `received_time` 建立索引
-- ✅ 缓存策略：迭代实例列表可缓存，减少重复查询
+- ✅ 缓存策略：`reassociate_emails` 中预加载所有迭代实例到内存缓存，避免 N+1 查询
+- ✅ 每封邮件独立 try-except：单封邮件处理失败不影响其他邮件
 
 ### 10.3 错误处理
 
-- ✅ 邮件归属失败：`iteration_instance_id` 保持 null，后续可手动关联
+- ✅ 邮件归属失败：`iteration_instance_id` 保持 null，后续可手动关联或通过 `reassociate_emails` 自动修复
 - ✅ 日期解析失败：记录错误日志，跳过该邮件
-- ✅ 并发冲突：使用数据库事务确保数据一致性
+- ✅ 唯一键冲突：软删除记录存在时恢复而非重建，避免 `Duplicate entry` 异常
+- ✅ 多条记录异常：`scalar_one_or_none()` 改为 `first()`/`COUNT()`，避免 `MultipleResultsFound`
+- ✅ 日期类型不匹配：`received_time.date()` 转换后比较，避免 `can't compare datetime.datetime to datetime.date`
 
 ---
 
@@ -514,14 +547,19 @@ scheduler.add_job(
 
 迭代周期迁移已完成，主要变更包括：
 
-1. **配置层级变更**: 从项目级迁移至模板级，支持每个模板独立配置迭代周期
-2. **实例ID格式**: 统一为 `iter_{type}_{period}_{project}` 格式
-3. **邮件归属判定**: 根据 `received_time` 自动归属到对应迭代实例
-4. **统计数据**: 新增 `new_count` 字段，统计迭代周期内新增邮件数
-5. **定时任务**: 每月1号自动创建下一月的迭代实例
+1. **配置层级变更**: 从项目级迁移至模板级，`schedule_type` 存储在 `swimlane_template` 表
+2. **实例ID格式**: 改为 MD5 哈希前16位，确定性生成，便于软删除恢复
+3. **软删除恢复**: `_create_instance` 三重检查机制，避免唯一键冲突
+4. **邮件归属判定**: 根据 `received_time` 自动归属到对应迭代实例
+5. **邮件重新关联**: `reassociate_emails` 方法扫描所有邮件修正关联，自动创建迭代后和匹配邮件前自动调用
+6. **日期类型兼容**: `received_time`（datetime）转 `date` 后再与 `start_date`/`end_date`（date）比较
+7. **统计数据**: `new_count` 字段统计迭代周期内新增邮件数
+8. **ORM查询优化**: `scalar_one_or_none()` → `first()`/`COUNT()`，避免多条记录异常
+9. **定时任务**: 每月1号自动创建下一月的迭代实例
 
 **迁移收益**:
 - ✅ 灵活性提升：不同模板可配置不同的迭代周期
 - ✅ 数据准确性：邮件按接收时间准确归属到对应迭代
 - ✅ 统计精确：新增邮件数按迭代周期准确统计
 - ✅ 可扩展性：支持周/月/年/自定义多种迭代类型
+- ✅ 容错性：软删除恢复、日期类型兼容、批量邮件重关联
